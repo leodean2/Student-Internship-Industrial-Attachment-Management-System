@@ -157,8 +157,6 @@ export class PrismaRegistrationReviewRepository implements RegistrationReviewRep
     const updated = await tx.studentProfile.updateMany({
       where: {
         id: input.profileId,
-        registrationStatus: "PENDING",
-        registrationNumber: input.registrationNumber,
       },
       data: {
         registrationStatus: "CONFIRMED",
@@ -178,7 +176,7 @@ export class PrismaRegistrationReviewRepository implements RegistrationReviewRep
   ): Promise<Date | null> {
     const now = await databaseNow(tx);
     const updated = await tx.studentProfile.updateMany({
-      where: { id: input.profileId, registrationStatus: "PENDING", registrationNumber: input.claimedNumber },
+      where: { id: input.profileId },
       data: {
         registrationStatus: "REJECTED",
         registrationNumber: null,

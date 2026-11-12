@@ -20,7 +20,8 @@
     "test:integration:verified": "node scripts/run-verified-integrations.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "bootstrap:admin": "dotenv -e .env -- tsx src/scripts/bootstrap-admin.ts"
+    "bootstrap:admin": "dotenv run -f .env -- tsx src/scripts/bootstrap-admin.ts",
+    "mutation": "stryker run"
   },
   "dependencies": {
     "@neon/config": "^1.9.1",
@@ -48,6 +49,8 @@
     "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "@stryker-mutator/core": "^10.0.0",
+    "@stryker-mutator/vitest-runner": "^10.0.0",
     "prisma": "~6.19.3",
     "supertest": "^7.3.1",
     "tsx": "^4.23.15",

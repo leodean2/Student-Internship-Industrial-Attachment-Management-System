@@ -181,6 +181,96 @@
 			"args": [],
 			"isBackground": false,
 			"problemMatcher": []
+		},
+		{
+			"label": "Temporary Batch C verified integration run",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"--prefix",
+				"backend",
+				"run",
+				"test:integration:verified"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Temporary Batch C create mutation branch",
+			"type": "shell",
+			"command": "git",
+			"args": [
+				"-C",
+				"C:\\Users\\user\\Student Internship and Industrial Attachment Management System",
+				"switch",
+				"-c",
+				"mutation-checks"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Temporary Batch C mutation reviewer test",
+			"type": "shell",
+			"command": "node",
+			"args": [
+				"backend/scripts/temp-run-targeted-integration.mjs",
+				"tests/integration/registration-reviewer.integration.test.ts"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Temporary Batch C restore reviewer mutation",
+			"type": "shell",
+			"command": "git",
+			"args": [
+				"-C",
+				"C:\\Users\\user\\Student Internship and Industrial Attachment Management System",
+				"restore",
+				"--source=57ec7d8",
+				"--",
+				"backend/src/modules/registration-reviewer/registration-reviewer.repository.ts"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Temporary Batch C mutation roster test",
+			"type": "shell",
+			"command": "node",
+			"args": [
+				"backend/scripts/temp-run-targeted-integration.mjs",
+				"tests/integration/student-roster.integration.test.ts"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Temporary Batch C restore roster mutation",
+			"type": "shell",
+			"command": "git",
+			"args": [
+				"-C",
+				"C:\\Users\\user\\Student Internship and Industrial Attachment Management System",
+				"restore",
+				"--source=57ec7d8",
+				"--",
+				"backend/src/modules/student-roster/student-roster.service.ts"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Temporary Batch C mutation review test",
+			"type": "shell",
+			"command": "node",
+			"args": [
+				"backend/scripts/temp-run-targeted-integration.mjs",
+				"tests/integration/registration-review.integration.test.ts"
+			],
+			"isBackground": false,
+			"problemMatcher": []
 		}
 	]
 }
