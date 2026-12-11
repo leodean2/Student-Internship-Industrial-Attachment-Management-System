@@ -36,6 +36,37 @@ import { PrismaPasswordResetUserRepository } from "./modules/auth/password-reset
 import { createThrottleKeyer } from "./shared/throttle-key";
 import { AccountDeactivationService } from "./modules/account-deactivation/account-deactivation.service";
 import { PrismaAccountDeactivationRepository } from "./modules/account-deactivation/account-deactivation.repository";
+import { OrganizationService } from "./modules/organization/organization.service";
+import { PrismaOrganizationRepository } from "./modules/organization/organization.repository";
+import { ApplicationService } from "./modules/application/application.service";
+import { PrismaApplicationRepository } from "./modules/application/application.repository";
+import { ApplicationAdminService } from "./modules/application/application-admin.service";
+import { PrismaApplicationAdminRepository } from "./modules/application/application-admin.repository";
+import { ApplicationOrgService } from "./modules/application/application-org.service";
+import { PrismaApplicationOrgRepository } from "./modules/application/application-org.repository";
+import { EvaluationCriteriaService } from "./modules/evaluation-criterion/evaluation-criteria.service";
+import { PrismaEvaluationCriterionRepository } from "./modules/evaluation-criterion/evaluation-criteria.repository";
+import { ReportingScheduleService } from "./modules/reporting-schedule/reporting-schedule.service";
+import { PrismaReportingScheduleRepository } from "./modules/reporting-schedule/reporting-schedule.repository";
+import { TerminationReasonService } from "./modules/termination-reason/termination-reason.service";
+import { PrismaTerminationReasonRepository } from "./modules/termination-reason/termination-reason.repository";
+import { DocumentTypeService } from "./modules/document-type/document-type.service";
+import { PrismaDocumentTypeRepository } from "./modules/document-type/document-type.repository";
+import { AttachmentService } from "./modules/attachment/attachment.service";
+import { PrismaAttachmentRepository } from "./modules/attachment/attachment.repository";
+import { PrismaReapplicationClearanceGate } from "./modules/attachment-termination/termination.clearance";
+import { TerminationService } from "./modules/attachment-termination/termination.service";
+import { PrismaTerminationRepository } from "./modules/attachment-termination/termination.repository";
+import { WeeklyLogService } from "./modules/weekly-log/weekly-log.service";
+import { PrismaWeeklyLogRepository } from "./modules/weekly-log/weekly-log.repository";
+import { WeeklyLogReviewService } from "./modules/weekly-log/weekly-log-review.service";
+import { PrismaWeeklyLogReviewRepository } from "./modules/weekly-log/weekly-log-review.repository";
+import { WeeklyLogOrgService } from "./modules/weekly-log/weekly-log-org.service";
+import { PrismaWeeklyLogOrgRepository } from "./modules/weekly-log/weekly-log-org.repository";
+import { WeeklyLogAdminService } from "./modules/weekly-log/weekly-log-admin.service";
+import { PrismaWeeklyLogAdminRepository } from "./modules/weekly-log/weekly-log-admin.repository";
+import { PrismaSupervisionVisitRepository } from "./modules/supervision-visit/supervision-visit.repository";
+import { SupervisionVisitService } from "./modules/supervision-visit/supervision-visit.service";
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
@@ -129,6 +160,97 @@ const accountDeactivation = new AccountDeactivationService({
   runTx: prismaTxRunner(prisma),
 });
 
+const organizations = new OrganizationService({
+  repo: new PrismaOrganizationRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const applications = new ApplicationService({
+  repo: new PrismaApplicationRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+  clearance: new PrismaReapplicationClearanceGate(),
+});
+
+const applicationAdmin = new ApplicationAdminService({
+  repo: new PrismaApplicationAdminRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+  clearance: new PrismaReapplicationClearanceGate(),
+});
+
+const applicationOrg = new ApplicationOrgService({
+  repo: new PrismaApplicationOrgRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const evaluationCriteria = new EvaluationCriteriaService({
+  repo: new PrismaEvaluationCriterionRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const reportingSchedule = new ReportingScheduleService({
+  repo: new PrismaReportingScheduleRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const terminationReasons = new TerminationReasonService({
+  repo: new PrismaTerminationReasonRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const documentTypes = new DocumentTypeService({
+  repo: new PrismaDocumentTypeRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const attachments = new AttachmentService({
+  repo: new PrismaAttachmentRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const terminations = new TerminationService({
+  repo: new PrismaTerminationRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const weeklyLogs = new WeeklyLogService({
+  repo: new PrismaWeeklyLogRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const weeklyLogReviews = new WeeklyLogReviewService({
+  repo: new PrismaWeeklyLogReviewRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const weeklyLogOrg = new WeeklyLogOrgService({
+  repo: new PrismaWeeklyLogOrgRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const weeklyLogAdmin = new WeeklyLogAdminService({
+  repo: new PrismaWeeklyLogAdminRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
+const supervisionVisits = new SupervisionVisitService({
+  repo: new PrismaSupervisionVisitRepository(),
+  audit: new PrismaAuditRepository(),
+  runTx: prismaTxRunner(prisma),
+});
+
 const app = createApp({
   logger,
   corsOrigins: parseCorsOrigins(env.CORS_ORIGIN),
@@ -144,6 +266,21 @@ const app = createApp({
   registrationReviews,
   passwordReset,
   accountDeactivation,
+  organizations,
+  applications,
+  applicationAdmin,
+  applicationOrg,
+  evaluationCriteria,
+  reportingSchedule,
+  terminationReasons,
+  documentTypes,
+  attachments,
+  terminations,
+  weeklyLogs,
+  weeklyLogReviews,
+  weeklyLogOrg,
+  weeklyLogAdmin,
+  supervisionVisits,
   trustProxyHops: env.TRUST_PROXY_HOPS,
 });
 

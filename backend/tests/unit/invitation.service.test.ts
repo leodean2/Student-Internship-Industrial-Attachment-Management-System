@@ -223,7 +223,7 @@ describe("InvitationService.create: refusals write nothing", () => {
     expect(world.invitations).toHaveLength(0);
   });
 
-  it.each(["STUDENT", "ORGANIZATION_SUPERVISOR", "ADMIN", "anything"])(
+  it.each(["STUDENT", "ADMIN", "anything"])(
     "refuses unsupported role %s before opening a transaction",
     async (role) => {
       const { service, calls } = build();

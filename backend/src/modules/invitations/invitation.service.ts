@@ -13,12 +13,24 @@ import { hasRole, type ActorContext } from "../auth/actor-context";
 import type { AuditRepository } from "../audit/audit.repository";
 import { enqueueInvitationCreated } from "../email-outbox/invitation-created.producer";
 import type { OutboxRepository } from "../outbox/outbox.repository";
+import { canReceiveSupervisorInvitation } from "../organization/organization-eligibility";
+import {
+  PrismaInvitationOrganizationGateway,
+  type InvitationOrganizationGateway,
+} from "./invitation-organization.gateway";
+import {
+  INVITATION_ROLES,
+  ORGANIZATION_SUPERVISOR_ROLE,
+  UNIVERSITY_SUPERVISOR_ROLE,
+  isInvitationRole,
+  type InvitationRole,
+} from "./invitation-roles";
 import type {
   InvitationListRecord,
   InvitationRepository,
   InvitationStatus,
 } from "./invitation.repository";
-import { INVITABLE_ROLE, type CreatedInvitation } from "./invitation.types";
+import type { CreatedInvitation } from "./invitation.types";
 
 const ACCEPTANCE_ATTEMPT_LIMIT = 10;
 const ACCEPTANCE_WINDOW_MS = 15 * 60 * 1000;
@@ -32,13 +44,22 @@ export interface InvitationServiceDeps {
   acquireLock?: (tx: Tx, key: string) => Promise<void>;
   acceptanceThrottle?: Pick<AttemptLimiter, "acquire">;
   hashPassword?: (plain: string) => Promise<string>;
+  organizations?: InvitationOrganizationGateway;
   logger?: { warn(obj: object, msg: string): void };
+}
+
+export interface CreateInvitationInput {
+  email: string;
+  role: string;
+  /** Required for ORGANIZATION_SUPERVISOR, forbidden for UNIVERSITY_SUPERVISOR. */
+  organizationId?: string | null;
 }
 
 export interface AcceptInvitationInput {
   token: string;
   password: string;
   name: string;
+  /** Used for university supervisors only; ignored for organization supervisors. */
   staffId: string | null;
   title: string | null;
   ip: string;
@@ -47,7 +68,7 @@ export interface AcceptInvitationInput {
 export interface AcceptedInvitation {
   userId: string;
   email: string;
-  role: typeof INVITABLE_ROLE;
+  role: InvitationRole;
 }
 
 export interface InvitationListQuery {
@@ -84,20 +105,34 @@ export class InvitationService {
   private readonly acquireLock: (tx: Tx, key: string) => Promise<void>;
   private readonly acceptanceThrottle: Pick<AttemptLimiter, "acquire">;
   private readonly hashPassword: (plain: string) => Promise<string>;
+  private readonly organizations: InvitationOrganizationGateway;
 
   constructor(private readonly deps: InvitationServiceDeps) {
     this.acquireLock = deps.acquireLock ?? acquireTransactionLock;
     this.acceptanceThrottle =
       deps.acceptanceThrottle ?? new AttemptLimiter({ limit: ACCEPTANCE_ATTEMPT_LIMIT, windowMs: ACCEPTANCE_WINDOW_MS });
     this.hashPassword = deps.hashPassword ?? hashPassword;
+    this.organizations = deps.organizations ?? new PrismaInvitationOrganizationGateway();
   }
 
-  async create(actor: ActorContext, input: { email: string; role: string }): Promise<CreatedInvitation> {
+  async create(actor: ActorContext, input: CreateInvitationInput): Promise<CreatedInvitation> {
     if (!hasRole(actor, "ADMIN")) throw Errors.forbidden();
 
     const email = normalizeEmail(input.email);
-    if (input.role !== INVITABLE_ROLE) {
-      throw Errors.validation([{ path: "role", message: `Only ${INVITABLE_ROLE} invitations are supported.` }]);
+    if (!isInvitationRole(input.role)) {
+      throw Errors.validation([{ path: "role", message: `Role must be one of: ${INVITATION_ROLES.join(", ")}.` }]);
+    }
+    const role = input.role;
+    const organizationId = input.organizationId ?? null;
+    if (role === ORGANIZATION_SUPERVISOR_ROLE && organizationId === null) {
+      throw Errors.validation([
+        { path: "organizationId", message: "An organization is required for organization supervisor invitations." },
+      ]);
+    }
+    if (role === UNIVERSITY_SUPERVISOR_ROLE && organizationId !== null) {
+      throw Errors.validation([
+        { path: "organizationId", message: "University supervisor invitations are not tied to an organization." },
+      ]);
     }
 
     const { raw, hash } = mintOpaqueToken();
@@ -112,12 +147,21 @@ export class InvitationService {
       if (blocking === "ACCEPTED") throw Errors.conflict("An invitation for this email address has already been accepted.");
       if (blocking === "PENDING") throw Errors.conflict("A pending invitation already exists for this email address.");
 
-      const { expiresAt } = await repo.insert(tx, { id, email, role: INVITABLE_ROLE, invitedByUserId: actor.userId, tokenHash: hash });
+      if (organizationId !== null) await this.lockInvitableOrganization(tx, organizationId, "create");
+
+      const { expiresAt } = await repo.insert(tx, {
+        id,
+        email,
+        role,
+        organizationId,
+        invitedByUserId: actor.userId,
+        tokenHash: hash,
+      });
       await enqueueInvitationCreated(outbox, tx, {
         toEmail: email,
         rawToken: raw,
         tokenHash: hash,
-        role: INVITABLE_ROLE,
+        role,
         expiresAt,
         appBaseUrl,
       });
@@ -126,10 +170,10 @@ export class InvitationService {
         action: "INVITATION_CREATED",
         targetType: "Invitation",
         targetId: id,
-        metadata: { role: INVITABLE_ROLE },
+        metadata: { role, ...(organizationId === null ? {} : { organizationId }) },
       });
 
-      return { invitationId: id, email, role: INVITABLE_ROLE, expiresAt };
+      return { invitationId: id, email, role, expiresAt };
     });
   }
 
@@ -164,6 +208,15 @@ export class InvitationService {
           throw Errors.conflict("An account already exists for this invitation.");
         }
 
+        const organizationId = invitation.organizationId ?? null;
+        if (invitation.role === ORGANIZATION_SUPERVISOR_ROLE) {
+          if (organizationId === null) {
+            throw new Error("Organization supervisor invitation has no organization.");
+          }
+          // Same rule as at creation, re-checked under the lock: the organization may have been suspended since.
+          await this.lockInvitableOrganization(tx, organizationId, "accept");
+        }
+
         const userId = randomUUID();
         try {
           await this.deps.repo.insertUser(tx, {
@@ -183,12 +236,20 @@ export class InvitationService {
           userId,
           role: invitation.role,
         });
-        await this.deps.repo.insertUniversitySupervisorProfile(tx, {
-          id: randomUUID(),
-          userId,
-          staffId: input.staffId,
-          title: input.title,
-        });
+        if (invitation.role === ORGANIZATION_SUPERVISOR_ROLE && organizationId !== null) {
+          await this.organizations.insertSupervisorProfile(tx, {
+            id: randomUUID(),
+            userId,
+            organizationId,
+          });
+        } else {
+          await this.deps.repo.insertUniversitySupervisorProfile(tx, {
+            id: randomUUID(),
+            userId,
+            staffId: input.staffId,
+            title: input.title,
+          });
+        }
 
         if (!(await this.deps.repo.claim(tx, { invitationId: invitation.id, tokenHash, userId }))) {
           failedTokenGuess = true;
@@ -200,7 +261,7 @@ export class InvitationService {
           action: "INVITATION_ACCEPTED",
           targetType: "Invitation",
           targetId: invitation.id,
-          metadata: { role: invitation.role },
+          metadata: { role: invitation.role, ...(organizationId === null ? {} : { organizationId }) },
         });
 
         return { userId, email, role: invitation.role };
@@ -232,12 +293,16 @@ export class InvitationService {
         throw current.status === "PENDING" ? Errors.invitationStateConflict() : invitationStateError(current.status);
       }
 
+      const organizationId = lifecycle.organizationId ?? null;
       await this.deps.audit.record(tx, {
         actorUserId: actor.userId,
         action: "INVITATION_CANCELLED",
         targetType: "Invitation",
         targetId: invitationId,
-        metadata: { role: INVITABLE_ROLE },
+        metadata: {
+          role: lifecycle.role ?? UNIVERSITY_SUPERVISOR_ROLE,
+          ...(organizationId === null ? {} : { organizationId }),
+        },
       });
 
       return { invitationId, status: "CANCELLED", revokedAt: revokedAt.toISOString() };
@@ -276,6 +341,28 @@ export class InvitationService {
       if (!record) throw Errors.notFound();
       return serializeInvitation(record, now);
     });
+  }
+
+  /** The organization must exist and be APPROVED or ACTIVE; its row stays share-locked until the transaction ends. */
+  private async lockInvitableOrganization(
+    tx: Tx,
+    organizationId: string,
+    stage: "create" | "accept",
+  ): Promise<void> {
+    const organization = await this.organizations.lockForInvitation(tx, organizationId);
+    if (!organization) {
+      if (stage === "create") {
+        throw Errors.validation([{ path: "organizationId", message: "Organization not found." }]);
+      }
+      throw Errors.conflict("The organization for this invitation no longer exists.");
+    }
+    if (!canReceiveSupervisorInvitation(organization)) {
+      throw Errors.conflict(
+        stage === "create"
+          ? `Cannot invite a supervisor to an organization that is ${organization.status}.`
+          : `This invitation cannot be accepted while the organization is ${organization.status}.`,
+      );
+    }
   }
 }
 

@@ -62,7 +62,7 @@ if (mode === "status" || mode === "deploy") {
     const failures = checks.filter(({ result }) => result !== "PASS");
     const checkConstraint = checks.find(({ label }) => label === "7. CHECK constraints");
     console.log(JSON.stringify({ structural_checks: checks.length, failures, checkConstraint }, null, 2));
-    if (failures.length > 0 || Number(checkConstraint?.actual) !== 34) {
+    if (failures.length > 0 || Number(checkConstraint?.actual) !== 39) {
       throw new Error("Structural verification did not meet the expected checks.");
     }
 

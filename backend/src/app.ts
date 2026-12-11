@@ -2,7 +2,7 @@ import cors from "cors";
 import express, { type Express, Router } from "express";
 import helmet from "helmet";
 import type { Logger } from "./infrastructure/logger";
-import { createAuthenticate } from "./modules/auth/auth.middleware";
+import { createAuthenticate, requireRole } from "./modules/auth/auth.middleware";
 import { createAuthRouter } from "./modules/auth/auth.routes";
 import type { ActorContextService } from "./modules/auth/actor-context.service";
 import { createLoginRouter } from "./modules/auth/login.routes";
@@ -21,6 +21,39 @@ import { createStudentProfileRouter } from "./modules/student-profile/student-pr
 import type { StudentProfileService } from "./modules/student-profile/student-profile.service";
 import { createAccountDeactivationRouter } from "./modules/account-deactivation/account-deactivation.routes";
 import type { AccountDeactivationService } from "./modules/account-deactivation/account-deactivation.service";
+import { createOrganizationRouter } from "./modules/organization/organization.routes";
+import type { OrganizationService } from "./modules/organization/organization.service";
+import { createApplicationRouter } from "./modules/application/application.routes";
+import type { ApplicationService } from "./modules/application/application.service";
+import { createApplicationAdminRouter } from "./modules/application/application-admin.routes";
+import type { ApplicationAdminService } from "./modules/application/application-admin.service";
+import { createApplicationOrgRouter } from "./modules/application/application-org.routes";
+import type { ApplicationOrgService } from "./modules/application/application-org.service";
+import { createEvaluationCriteriaRouter } from "./modules/evaluation-criterion/evaluation-criteria.routes";
+import type { EvaluationCriteriaService } from "./modules/evaluation-criterion/evaluation-criteria.service";
+import { createReportingScheduleRouter } from "./modules/reporting-schedule/reporting-schedule.routes";
+import type { ReportingScheduleService } from "./modules/reporting-schedule/reporting-schedule.service";
+import { createTerminationReasonRouter } from "./modules/termination-reason/termination-reason.routes";
+import type { TerminationReasonService } from "./modules/termination-reason/termination-reason.service";
+import { createDocumentTypeRouter } from "./modules/document-type/document-type.routes";
+import type { DocumentTypeService } from "./modules/document-type/document-type.service";
+import { createAttachmentAdminRouter, createAttachmentStudentRouter } from "./modules/attachment/attachment.routes";
+import type { AttachmentService } from "./modules/attachment/attachment.service";
+import { createTerminationAdminRouter, createTerminationRouter } from "./modules/attachment-termination/termination.routes";
+import type { TerminationService } from "./modules/attachment-termination/termination.service";
+import { createWeeklyLogRouter } from "./modules/weekly-log/weekly-log.routes";
+import type { WeeklyLogService } from "./modules/weekly-log/weekly-log.service";
+import { createWeeklyLogReviewRouter } from "./modules/weekly-log/weekly-log-review.routes";
+import type { WeeklyLogReviewService } from "./modules/weekly-log/weekly-log-review.service";
+import { createWeeklyLogOrgRouter } from "./modules/weekly-log/weekly-log-org.routes";
+import type { WeeklyLogOrgService } from "./modules/weekly-log/weekly-log-org.service";
+import { createWeeklyLogAdminRouter } from "./modules/weekly-log/weekly-log-admin.routes";
+import type { WeeklyLogAdminService } from "./modules/weekly-log/weekly-log-admin.service";
+import {
+  createSupervisionVisitStudentRouter,
+  createSupervisionVisitUniversityRouter,
+} from "./modules/supervision-visit/supervision-visit.routes";
+import type { SupervisionVisitService } from "./modules/supervision-visit/supervision-visit.service";
 import { createPasswordResetRouter } from "./modules/auth/password-reset.routes";
 import type { PasswordResetService } from "./modules/auth/password-reset.service";
 import { createSessionRouter } from "./modules/auth/session.routes";
@@ -56,6 +89,21 @@ export interface AppDeps {
   passwordReset?: PasswordResetService;
   /** Account deactivation (C3). */
   accountDeactivation?: AccountDeactivationService;
+  organizations?: OrganizationService;
+  applications?: ApplicationService;
+  applicationAdmin?: ApplicationAdminService;
+  applicationOrg?: ApplicationOrgService;
+  evaluationCriteria?: EvaluationCriteriaService;
+  reportingSchedule?: ReportingScheduleService;
+  terminationReasons?: TerminationReasonService;
+  documentTypes?: DocumentTypeService;
+  attachments?: AttachmentService;
+  terminations?: TerminationService;
+  weeklyLogs?: WeeklyLogService;
+  weeklyLogReviews?: WeeklyLogReviewService;
+  weeklyLogOrg?: WeeklyLogOrgService;
+  weeklyLogAdmin?: WeeklyLogAdminService;
+  supervisionVisits?: SupervisionVisitService;
   /** Reverse proxies in front of the API (Render: 1). 0 = ignore X-Forwarded-For. See TRUST_PROXY_HOPS. */
   trustProxyHops?: number;
 }
@@ -120,6 +168,91 @@ export function createApp(deps: AppDeps): Express {
   }
   if (deps.accountDeactivation) {
     api.use("/admin/users", createAccountDeactivationRouter(deps.accountDeactivation, authenticate));
+  }
+  if (deps.organizations) {
+    api.use("/admin/organizations", createOrganizationRouter(deps.organizations, authenticate));
+  }
+  if (deps.applications) {
+    api.use("/applications", createApplicationRouter(deps.applications, authenticate, requireRole("STUDENT")));
+  }
+  if (deps.applicationAdmin) {
+    api.use(
+      "/admin/applications",
+      createApplicationAdminRouter(deps.applicationAdmin, authenticate, requireRole("ADMIN")),
+    );
+  }
+  if (deps.applicationOrg) {
+    api.use(
+      "/organization/applications",
+      createApplicationOrgRouter(deps.applicationOrg, authenticate, requireRole("ORGANIZATION_SUPERVISOR")),
+    );
+  }
+  if (deps.evaluationCriteria) {
+    api.use("/evaluation-criteria", createEvaluationCriteriaRouter(deps.evaluationCriteria, authenticate));
+  }
+  if (deps.reportingSchedule) {
+    api.use("/reporting-schedule", createReportingScheduleRouter(deps.reportingSchedule, authenticate));
+  }
+  if (deps.terminationReasons) {
+    api.use("/termination-reasons", createTerminationReasonRouter(deps.terminationReasons, authenticate));
+  }
+  if (deps.documentTypes) {
+    api.use("/document-types", createDocumentTypeRouter(deps.documentTypes, authenticate));
+  }
+  if (deps.attachments) {
+    api.use(
+      "/admin/attachments",
+      createAttachmentAdminRouter(deps.attachments, authenticate, requireRole("ADMIN")),
+    );
+    api.use(
+      "/attachments",
+      createAttachmentStudentRouter(deps.attachments, authenticate, requireRole("STUDENT")),
+    );
+  }
+  if (deps.terminations) {
+    api.use(
+      "/terminations",
+      createTerminationRouter(
+        deps.terminations,
+        authenticate,
+        requireRole("STUDENT", "ORGANIZATION_SUPERVISOR", "UNIVERSITY_SUPERVISOR", "ADMIN"),
+      ),
+    );
+    api.use(
+      "/admin/terminations",
+      createTerminationAdminRouter(deps.terminations, authenticate, requireRole("ADMIN")),
+    );
+  }
+  if (deps.weeklyLogs) {
+    api.use("/weekly-logs", createWeeklyLogRouter(deps.weeklyLogs, authenticate, requireRole("STUDENT")));
+  }
+  if (deps.weeklyLogReviews) {
+    api.use(
+      "/university/weekly-logs",
+      createWeeklyLogReviewRouter(deps.weeklyLogReviews, authenticate, requireRole("UNIVERSITY_SUPERVISOR")),
+    );
+  }
+  if (deps.weeklyLogOrg) {
+    api.use(
+      "/organization-supervisor/weekly-logs",
+      createWeeklyLogOrgRouter(deps.weeklyLogOrg, authenticate, requireRole("ORGANIZATION_SUPERVISOR")),
+    );
+  }
+  if (deps.weeklyLogAdmin) {
+    api.use(
+      "/admin/weekly-logs",
+      createWeeklyLogAdminRouter(deps.weeklyLogAdmin, authenticate, requireRole("ADMIN")),
+    );
+  }
+  if (deps.supervisionVisits) {
+    api.use(
+      "/university/supervision-visits",
+      createSupervisionVisitUniversityRouter(deps.supervisionVisits, authenticate),
+    );
+    api.use(
+      "/supervision-visits",
+      createSupervisionVisitStudentRouter(deps.supervisionVisits, authenticate),
+    );
   }
   app.use("/api/v1", api); // #55: version prefix only, no versioning scheme
 

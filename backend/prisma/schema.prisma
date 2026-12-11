@@ -20,6 +20,7 @@ model User {
   adminProfile                   AdminProfile?
   applicationsCreated            AttachmentApplication[]         @relation("ApplicationCreatedBy")
   applicationsReviewed           AttachmentApplication[]         @relation("ApplicationReviewedBy")
+  cancelledApplications          AttachmentApplication[]         @relation("ApplicationCancelledBy")
   auditLogEntries                AuditLog[]                      @relation("AuditActor")
   documentVersionsUploaded       DocumentVersion[]               @relation("DocumentVersionUploadedBy")
   emailOutboxEntries             EmailOutbox[]                   @relation("EmailOutboxRelatedUser")
@@ -32,6 +33,8 @@ model User {
   organizationSupervisorProfiles OrganizationSupervisorProfile[]
   organizationsApproved          Organization[]                  @relation("OrganizationApprovedBy")
   organizationsProposed          Organization[]                  @relation("OrganizationProposedBy")
+  rejectedOrganizations          Organization[]                  @relation("OrganizationRejectedBy")
+  suspendedOrganizations         Organization[]                  @relation("OrganizationSuspendedBy")
   passwordResetTokens            PasswordResetToken[]
   registrationReviewerAssignments RegistrationReviewer[]           @relation("ReviewerAssignee")
   registrationReviewersGranted    RegistrationReviewer[]           @relation("ReviewerGrantedBy")
@@ -43,6 +46,10 @@ model User {
   supervisionVisitsConducted     SupervisionVisit[]              @relation("VisitConductedBy")
   terminationsCleared            TerminationRecord[]             @relation("TerminationClearanceGrantedBy")
   terminationsInitiated          TerminationRecord[]             @relation("TerminationInitiatedBy")
+  createdTerminationReasons      TerminationReasonCategory[]     @relation("TerminationReasonCreatedBy")
+  createdDocumentTypes            DocumentTypeConfig[]            @relation("DocumentTypeCreatedBy")
+  updatedReportingConfigs         ReportingScheduleConfig[]       @relation("ReportingConfigUpdatedBy")
+  createdEvaluationCriteria       EvaluationCriterion[]            @relation("EvaluationCriteriaCreatedBy")
   universitySupervisorProfile    UniversitySupervisorProfile?
   roles                          UserRole[]
   weeklyLogsVerified             WeeklyLog[]                     @relation("WeeklyLogOrgVerifiedBy")
@@ -228,9 +235,17 @@ model Invitation {
 model Organization {
   id                 String                          @id @default(uuid())
   name               String
-  status             OrganizationStatus              @default(PENDING)
+  status             OrganizationStatus              @default(PROPOSED)
   proposedByUserId   String
   approvedByUserId   String?
+  approvedAt         DateTime?
+  rejectedByUserId   String?
+  rejectedAt         DateTime?
+  rejectionReason    String?
+  suspendedByUserId  String?
+  suspendedAt        DateTime?
+  suspensionReason   String?
+  reinstatedAt       DateTime?
   createdAt          DateTime                        @default(now())
   updatedAt          DateTime                        @updatedAt
   applications       AttachmentApplication[]
@@ -239,6 +254,8 @@ model Organization {
   supervisorProfiles OrganizationSupervisorProfile[]
   approvedBy         User?                           @relation("OrganizationApprovedBy", fields: [approvedByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   proposedBy         User                            @relation("OrganizationProposedBy", fields: [proposedByUserId], references: [id], onUpdate: NoAction)
+  rejectedBy         User?                           @relation("OrganizationRejectedBy", fields: [rejectedByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  suspendedBy        User?                           @relation("OrganizationSuspendedBy", fields: [suspendedByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@map("organizations")
 }
@@ -256,12 +273,17 @@ model AttachmentApplication {
   claimedAt             DateTime?
   declineReason         String?
   studentAcknowledgedAt DateTime?
+  cancelledById         String?
+  declinedAt            DateTime?
+  cancelledAt           DateTime?
+  cancellationReason    String?
   createdAt             DateTime                       @default(now())
   updatedAt             DateTime                       @updatedAt
   claimedBy             OrganizationSupervisorProfile? @relation(fields: [claimedBySupervisorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   createdBy             User                           @relation("ApplicationCreatedBy", fields: [createdById], references: [id], onUpdate: NoAction)
   organization          Organization                   @relation(fields: [organizationId], references: [id], onUpdate: NoAction)
   reviewedBy            User?                          @relation("ApplicationReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  cancelledBy           User?                          @relation("ApplicationCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   student               StudentProfile                 @relation(fields: [studentId], references: [id], onUpdate: NoAction)
   attachment            Attachment?
   documents             Document[]
@@ -307,6 +329,9 @@ model TerminationReasonCategory {
   name                                   String
   requiresAdminClearanceForReapplication Boolean             @default(false)
   isActive                               Boolean             @default(true)
+  createdByUserId                        String?
+  createdAt                              DateTime            @default(now())
+  createdBy                              User?                @relation("TerminationReasonCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   terminationRecords                     TerminationRecord[]
 
   @@map("termination_reason_categories")
@@ -331,9 +356,12 @@ model TerminationRecord {
 }
 
 model ReportingScheduleConfig {
-  id               Int      @id @default(1)
-  periodLengthDays Int      @default(7)
-  updatedAt        DateTime @updatedAt
+  id                           Int      @id @default(1)
+  periodLengthDays             Int      @default(7)
+  submissionDeadlineOffsetDays Int
+  updatedAt                    DateTime @updatedAt
+  updatedByUserId              String?
+  updatedBy                     User?    @relation("ReportingConfigUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@map("reporting_schedule_config")
 }
@@ -397,10 +425,15 @@ model SupervisionVisit {
 
 model EvaluationCriterion {
   id              String                     @id @default(uuid())
+  code            String                     @unique
+  evaluationType  EvaluationType
   name            String
   weight          Decimal                    @db.Decimal(5, 2)
   isActive        Boolean                    @default(true)
   sortOrder       Int                        @default(0)
+  createdByUserId String?
+  createdAt       DateTime                   @default(now())
+  createdBy       User?                      @relation("EvaluationCriteriaCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   finalRatings    FinalEvaluationRating[]
   industryRatings IndustryEvaluationRating[]
 
@@ -486,13 +519,16 @@ model FinalEvaluationRating {
 }
 
 model DocumentTypeConfig {
-  id         String           @id @default(uuid())
-  category   DocumentCategory
-  code       String
-  name       String
-  isRequired Boolean          @default(false)
-  isActive   Boolean          @default(true)
-  documents  Document[]
+  id              String           @id @default(uuid())
+  category        DocumentCategory
+  code            String
+  name            String
+  isRequired      Boolean          @default(false)
+  isActive        Boolean          @default(true)
+  createdByUserId String?
+  createdAt       DateTime         @default(now())
+  createdBy       User?            @relation("DocumentTypeCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  documents       Document[]
 
   @@unique([category, code])
   @@map("document_type_configs")
@@ -612,10 +648,16 @@ enum UserRoleName {
 }
 
 enum OrganizationStatus {
-  PENDING
+  PROPOSED
   APPROVED
   ACTIVE
+  REJECTED
   SUSPENDED
+}
+
+enum EvaluationType {
+  INDUSTRY
+  FINAL
 }
 
 enum ApplicationStatus {

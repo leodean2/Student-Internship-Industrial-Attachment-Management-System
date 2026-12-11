@@ -14,6 +14,8 @@
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "cleanup:student-registrations": "node dist/cleanup.js",
+    "lifecycle:attachments": "node dist/modules/attachment-lifecycle/lifecycle.script.js",
+    "seed:evaluation-criteria": "tsx scripts/seed-evaluation-criteria.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mts",

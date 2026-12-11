@@ -1,7 +1,12 @@
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "../../infrastructure/transaction";
 import { toUtcDate } from "../../infrastructure/db-clock";
-import { INVITABLE_ROLE, INVITATION_VALIDITY_DAYS, type InvitableRole } from "./invitation.types";
+import { INVITATION_VALIDITY_DAYS } from "./invitation.types";
+import {
+  ORGANIZATION_SUPERVISOR_ROLE,
+  UNIVERSITY_SUPERVISOR_ROLE,
+  type InvitationRole,
+} from "./invitation-roles";
 
 export type BlockingInvitation = "ACCEPTED" | "PENDING";
 export type InvitationStatus = "ACCEPTED" | "CANCELLED" | "EXPIRED" | "PENDING";
@@ -9,11 +14,16 @@ export type InvitationStatus = "ACCEPTED" | "CANCELLED" | "EXPIRED" | "PENDING";
 export interface InvitationForAcceptance {
   id: string;
   email: string;
-  role: InvitableRole;
+  role: InvitationRole;
+  /** Set for ORGANIZATION_SUPERVISOR invitations. Optional so existing fakes keep compiling. */
+  organizationId?: string | null;
 }
 
 export interface InvitationLifecycle {
   status: InvitationStatus;
+  /** Always filled by the Prisma repository; optional so existing fakes keep compiling. */
+  role?: InvitationRole;
+  organizationId?: string | null;
 }
 
 export interface InvitationListRecord {
@@ -38,7 +48,7 @@ export interface InvitationRepository {
   findEmailById(tx: Tx, invitationId: string): Promise<string | null>;
   findLifecycleForUpdate(tx: Tx, invitationId: string): Promise<InvitationLifecycle | null>;
   insertUser(tx: Tx, data: { id: string; email: string; passwordHash: string; name: string }): Promise<void>;
-  insertRole(tx: Tx, data: { id: string; userId: string; role: InvitableRole }): Promise<void>;
+  insertRole(tx: Tx, data: { id: string; userId: string; role: InvitationRole }): Promise<void>;
   insertUniversitySupervisorProfile(
     tx: Tx,
     data: { id: string; userId: string; staffId: string | null; title: string | null },
@@ -55,7 +65,14 @@ export interface InvitationRepository {
   findAdminById(tx: Tx, invitationId: string): Promise<InvitationDetailRecord | null>;
   insert(
     tx: Tx,
-    data: { id: string; email: string; role: InvitableRole; invitedByUserId: string; tokenHash: string },
+    data: {
+      id: string;
+      email: string;
+      role: InvitationRole;
+      organizationId?: string | null;
+      invitedByUserId: string;
+      tokenHash: string;
+    },
   ): Promise<{ createdAt: Date; expiresAt: Date }>;
 }
 
@@ -79,10 +96,10 @@ export class PrismaInvitationRepository implements InvitationRepository {
 
   async findByTokenHash(tx: Tx, tokenHash: string): Promise<InvitationForAcceptance | null> {
     const rows = await tx.$queryRaw<InvitationForAcceptance[]>`
-      SELECT id, email, role::text AS role
+      SELECT id, email, role::text AS role, "organizationId"
       FROM invitations
       WHERE "tokenHash" = ${tokenHash}
-        AND role = ${INVITABLE_ROLE}::"UserRoleName"
+        AND role IN (${UNIVERSITY_SUPERVISOR_ROLE}::"UserRoleName", ${ORGANIZATION_SUPERVISOR_ROLE}::"UserRoleName")
       LIMIT 1`;
     return rows[0] ?? null;
   }
@@ -103,7 +120,9 @@ export class PrismaInvitationRepository implements InvitationRepository {
                WHEN i."revokedAt" IS NOT NULL THEN 'CANCELLED'
                WHEN i."expiresAt" <= db_clock.now THEN 'EXPIRED'
                ELSE 'PENDING'
-             END AS status
+             END AS status,
+             i.role::text AS role,
+             i."organizationId" AS "organizationId"
       FROM invitations i
       CROSS JOIN db_clock
       WHERE i.id = ${invitationId}
@@ -122,7 +141,7 @@ export class PrismaInvitationRepository implements InvitationRepository {
       FROM t`;
   }
 
-  async insertRole(tx: Tx, data: { id: string; userId: string; role: InvitableRole }): Promise<void> {
+  async insertRole(tx: Tx, data: { id: string; userId: string; role: InvitationRole }): Promise<void> {
     await tx.$executeRaw`
       INSERT INTO user_roles ("id", "userId", role)
       VALUES (${data.id}, ${data.userId}, ${data.role}::"UserRoleName")`;
@@ -213,12 +232,21 @@ export class PrismaInvitationRepository implements InvitationRepository {
 
   async insert(
     tx: Tx,
-    data: { id: string; email: string; role: InvitableRole; invitedByUserId: string; tokenHash: string },
+    data: {
+      id: string;
+      email: string;
+      role: InvitationRole;
+      organizationId?: string | null;
+      invitedByUserId: string;
+      tokenHash: string;
+    },
   ): Promise<{ createdAt: Date; expiresAt: Date }> {
+    const organizationId = data.organizationId ?? null;
     const rows = await tx.$queryRaw<{ createdAt: Date | string; expiresAt: Date | string }[]>`
       WITH t AS (SELECT (clock_timestamp() AT TIME ZONE 'UTC') AS now)
-      INSERT INTO invitations ("id", "email", "role", "invitedByUserId", "tokenHash", "createdAt", "expiresAt")
-      SELECT ${data.id}, ${data.email}, ${data.role}::"UserRoleName", ${data.invitedByUserId}, ${data.tokenHash},
+      INSERT INTO invitations ("id", "email", "role", "organizationId", "invitedByUserId", "tokenHash", "createdAt", "expiresAt")
+      SELECT ${data.id}, ${data.email}, ${data.role}::"UserRoleName", ${organizationId}::text,
+             ${data.invitedByUserId}, ${data.tokenHash},
              t.now, t.now + make_interval(days => ${INVITATION_VALIDITY_DAYS}::int)
       FROM t
       RETURNING "createdAt", "expiresAt"`;

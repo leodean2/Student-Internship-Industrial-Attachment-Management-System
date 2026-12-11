@@ -1,5 +1,11 @@
 -- Run ONLY against a scratch database that already has the baseline migration + constraints.sql applied.
 -- It inserts fixture rows (ids like 'u_student', 'A1') and leaves them behind.
+DO $$
+BEGIN
+  IF current_database() <> 'verify_db' THEN
+    RAISE EXCEPTION 'verify-behaviour.sql creates fixtures and may only run on verify_db (connected to %)', current_database();
+  END IF;
+END $$;
 \set ON_ERROR_STOP off
 DROP TABLE IF EXISTS _results;
 CREATE TABLE _results(n serial, name text, expected text, got text, pass boolean);
@@ -30,8 +36,8 @@ DELETE FROM industry_evaluation_versions WHERE id = 'iev1';
 DELETE FROM industry_evaluations WHERE id IN ('ie1','ie2');
 DELETE FROM document_versions WHERE id IN ('dv1','dv2','dv3','dv4','dv5');
 DELETE FROM documents WHERE id IN ('d1','d2','x13','x14','x15');
-DELETE FROM weekly_log_versions WHERE "weeklyLogId" IN ('wl1','wl2');
-DELETE FROM weekly_logs WHERE id IN ('wl1','wl2','wl_dup','x11','x12');
+DELETE FROM weekly_log_versions WHERE "weeklyLogId" IN ('wl1','wl2','wl_reviewed','wl_blank_draft') OR id IN ('v1','v_dup');
+DELETE FROM weekly_logs WHERE id IN ('wl1','wl2','wl_dup','wl_bad_reviewer','wl_bad_reviewed','wl_reviewed','wl_blank_submitted','wl_blank_reviewed','wl_blank_revision','wl_blank_draft','x11','x12');
 DELETE FROM termination_records WHERE id IN ('tr1','tr2');
 DELETE FROM termination_reason_categories WHERE id = 'trc1';
 DELETE FROM attachments WHERE id IN ('A1','A2','A3','A4','A_dup','x5','x6','x7','x8','x9','x10');
@@ -97,14 +103,23 @@ SELECT t('weekly log period 1', $$INSERT INTO weekly_logs(id,"attachmentId","per
 SELECT t('#61 duplicate (attachmentId, periodNumber) rejected', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,"updatedAt") VALUES ('wl_dup','A1',1,'again',now())$$,'23505');
 SELECT t('#72 periodNumber = 0 rejected', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,"updatedAt") VALUES ('x11','A1',0,'a',now())$$,'23514');
 SELECT t('#19 NEEDS_REVISION without comment rejected', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"updatedAt") VALUES ('x12','A1',2,'a','NEEDS_REVISION',now())$$,'23514');
-SELECT t('#19 NEEDS_REVISION with comment accepted', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"revisionComment","updatedAt") VALUES ('wl2','A1',2,'a','NEEDS_REVISION','be specific',now())$$,'ok');
+SELECT t('#132 NEEDS_REVISION without reviewer rejected', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"revisionComment","updatedAt") VALUES ('wl_bad_reviewer','A1',3,'a','NEEDS_REVISION','be specific',now())$$,'23514');
+SELECT t('#132 REVIEWED without reviewer rejected', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"updatedAt") VALUES ('wl_bad_reviewed','A1',3,'a','REVIEWED',now())$$,'23514');
+SELECT t('#132 NEEDS_REVISION with comment and reviewer accepted', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"reviewedById","revisionComment","updatedAt") VALUES ('wl2','A1',2,'a','NEEDS_REVISION','u_usup','be specific',now())$$,'ok');
+SELECT t('#132 REVIEWED with reviewer accepted', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"reviewedById","updatedAt") VALUES ('wl_reviewed','A1',3,'a','REVIEWED','u_usup',now())$$,'ok');
+SELECT t('#132 SUBMITTED with blank activities rejected', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"updatedAt") VALUES ('wl_blank_submitted','A1',4,'   ','SUBMITTED',now())$$,'23514');
+SELECT t('#132 REVIEWED with blank activities rejected', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"reviewedById","updatedAt") VALUES ('wl_blank_reviewed','A1',4,'   ','REVIEWED','u_usup',now())$$,'23514');
+SELECT t('#132 NEEDS_REVISION with blank activities rejected', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"reviewedById","revisionComment","updatedAt") VALUES ('wl_blank_revision','A1',4,'   ','NEEDS_REVISION','u_usup','fix it',now())$$,'23514');
+SELECT t('#132 DRAFT with blank activities accepted', $$INSERT INTO weekly_logs(id,"attachmentId","periodNumber",activities,status,"updatedAt") VALUES ('wl_blank_draft','A1',5,'','DRAFT',now())$$,'ok');
 SELECT t('#72 orgVerifiedAt without orgVerifiedBy rejected', $$UPDATE weekly_logs SET "orgVerifiedAt"=now() WHERE id='wl1'$$,'23514');
 SELECT t('#65 reviewedById may reference any User (historical attribution)', $$UPDATE weekly_logs SET "reviewedById"='u_usup' WHERE id='wl1'$$,'ok');
+SELECT t('#132 resubmission-shaped update satisfies checks', $$UPDATE weekly_logs SET status='SUBMITTED',"reviewedById"=NULL,"revisionComment"='be specific',"orgVerifiedAt"=NULL,"orgVerifiedBy"=NULL WHERE id='wl2'$$,'ok');
+SELECT t('#61 duplicate weekly log version rejected', $$INSERT INTO weekly_log_versions(id,"weeklyLogId","versionNumber",activities) VALUES ('v1','wl1',1,'did things'),('v_dup','wl1',1,'again')$$,'23505');
 
 -- ---------- evaluations ----------
-SELECT t('criteria', $$INSERT INTO evaluation_criteria(id,name,weight) VALUES ('c1','Technical Skills',60),('c2','Technical Skills',40)$$,'ok'); -- also proves name is NOT unique (#71 amendment)
-SELECT t('#72 criterion weight 0 rejected', $$INSERT INTO evaluation_criteria(id,name,weight) VALUES ('cx','Z',0)$$,'23514');
-SELECT t('#72 criterion weight 101 rejected', $$INSERT INTO evaluation_criteria(id,name,weight) VALUES ('cy','Z',101)$$,'23514');
+SELECT t('criteria', $$INSERT INTO evaluation_criteria(id,code,"evaluationType",name,weight) VALUES ('c1','TECH_SKILLS_1','INDUSTRY','Technical Skills',60),('c2','TECH_SKILLS_2','INDUSTRY','Technical Skills',40)$$,'ok'); -- also proves name is NOT unique (#71 amendment)
+SELECT t('#72 criterion weight 0 rejected', $$INSERT INTO evaluation_criteria(id,code,"evaluationType",name,weight) VALUES ('cx','CX_CODE','INDUSTRY','Z',0)$$,'23514');
+SELECT t('#72 criterion weight 101 rejected', $$INSERT INTO evaluation_criteria(id,code,"evaluationType",name,weight) VALUES ('cy','CY_CODE','INDUSTRY','Z',101)$$,'23514');
 SELECT t('industry evaluation', $$INSERT INTO industry_evaluations(id,"attachmentId","submittedByUserId","updatedAt") VALUES ('ie1','A1','u_osup',now())$$,'ok');
 SELECT t('#27 second industry evaluation for same attachment rejected', $$INSERT INTO industry_evaluations(id,"attachmentId","submittedByUserId","updatedAt") VALUES ('ie2','A1','u_osup',now())$$,'23505');
 SELECT t('industry rating 100 ok', $$INSERT INTO industry_evaluation_ratings(id,"industryEvaluationId","criterionId",rating) VALUES ('ir1','ie1','c1',100)$$,'ok');
@@ -163,8 +178,9 @@ SELECT t('#72 attempts = -1 rejected', $$INSERT INTO email_outbox(id,"toEmail","
 SELECT t('#72 status SENT without sentAt rejected', $$INSERT INTO email_outbox(id,"toEmail","templateType",payload,"idempotencyKey",status) VALUES ('eo5','a@b.com','verify','{}','k5','SENT')$$,'23514');
 SELECT t('#69 audit log with arbitrary targetType/targetId (no FK) accepted', $$INSERT INTO audit_logs(id,"actorUserId",action,"targetType","targetId") VALUES ('al1','00000000-0000-0000-0000-000000000001','ATTACHMENT_ACTIVATED','Attachment','id-that-does-not-exist')$$,'ok');
 SELECT t('#69 audit log with NULL actor rejected', $$INSERT INTO audit_logs(id,action,"targetType","targetId") VALUES ('al2','X','Attachment','1')$$,'23502');
-SELECT t('#61/#72 singleton: second config row (id=2) rejected', $$INSERT INTO reporting_schedule_config(id,"periodLengthDays","updatedAt") VALUES (2,14,now())$$,'23514');
-SELECT t('#61/#72 singleton: duplicate id=1 rejected', $$INSERT INTO reporting_schedule_config(id,"periodLengthDays","updatedAt") VALUES (1,14,now())$$,'23505');
+SELECT t('#61/#72 negative submission offset rejected', $$UPDATE reporting_schedule_config SET "submissionDeadlineOffsetDays" = -1 WHERE id = 1$$,'23514');
+SELECT t('#61/#72 singleton: second config row (id=2) rejected', $$INSERT INTO reporting_schedule_config(id,"periodLengthDays","submissionDeadlineOffsetDays","updatedAt") VALUES (2,14,2,now())$$,'23514');
+SELECT t('#61/#72 singleton: duplicate id=1 rejected', $$INSERT INTO reporting_schedule_config(id,"periodLengthDays","submissionDeadlineOffsetDays","updatedAt") VALUES (1,14,2,now())$$,'23505');
 
 -- ---------- referential actions (#73) ----------
 -- PostgreSQL reports SQLSTATE 23001 for RESTRICT; NO ACTION reports 23503.

@@ -24,7 +24,11 @@ export function createInvitationRouter(deps: {
 
   router.post("/", deps.authenticate, requireRole("ADMIN"), async (req, res) => {
     const body = createInvitationBodySchema.parse(req.body);
-    const created = await deps.invitations.create(req.actor!, body);
+    const created = await deps.invitations.create(req.actor!, {
+      email: body.email,
+      role: body.role,
+      organizationId: body.organizationId ?? null,
+    });
     res.status(201).json({
       invitationId: created.invitationId,
       email: created.email,

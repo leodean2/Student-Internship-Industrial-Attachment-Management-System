@@ -12,7 +12,7 @@ describe("create-invitation request validation", () => {
     expect(createInvitationBodySchema.parse({ ...valid, email: "  Jane@Example.TEST " }).email).toBe("jane@example.test");
   });
 
-  it.each(["STUDENT", "ORGANIZATION_SUPERVISOR", "ADMIN", "university_supervisor", "", "SUPERUSER"])(
+  it.each(["STUDENT", "ADMIN", "university_supervisor", "", "SUPERUSER"])(
     "rejects unsupported role %j",
     (role) => {
       expect(createInvitationBodySchema.safeParse({ ...valid, role }).success).toBe(false);
@@ -25,8 +25,7 @@ describe("create-invitation request validation", () => {
     expect(createInvitationBodySchema.safeParse({}).success).toBe(false);
   });
 
-  it("rejects unknown fields, including organization and expiry fields", () => {
-    expect(createInvitationBodySchema.safeParse({ ...valid, organizationId: "org-1" }).success).toBe(false);
+  it("rejects unknown fields, including expiry fields", () => {
     expect(createInvitationBodySchema.safeParse({ ...valid, expiresAt: "2030-01-01" }).success).toBe(false);
   });
 

@@ -42,8 +42,15 @@ ALTER TABLE "reporting_schedule_config"
   ADD CONSTRAINT "ck_reporting_schedule_singleton" CHECK ("id" = 1),
   ADD CONSTRAINT "ck_reporting_period_length_positive" CHECK ("periodLengthDays" > 0);
 
-INSERT INTO "reporting_schedule_config" ("id", "periodLengthDays", "updatedAt")
-VALUES (1, 7, NOW())
+ALTER TABLE "reporting_schedule_config"
+  ADD CONSTRAINT "reporting_schedule_config_singleton_check" CHECK ("id" = 1);
+
+ALTER TABLE "reporting_schedule_config"
+  ADD CONSTRAINT "reporting_schedule_config_offset_nonnegative_check"
+  CHECK ("submissionDeadlineOffsetDays" >= 0);
+
+INSERT INTO "reporting_schedule_config" ("id", "periodLengthDays", "submissionDeadlineOffsetDays", "updatedAt")
+VALUES (1, 7, 2, NOW())
 ON CONFLICT ("id") DO NOTHING;
 
 -- -----------------------------------------------------------------------------
@@ -92,6 +99,16 @@ ALTER TABLE "weekly_logs"
     CHECK (("orgVerifiedAt" IS NULL) = ("orgVerifiedBy" IS NULL));
 
 -- -----------------------------------------------------------------------------
+-- WEEKLY LOG INTEGRITY (Phase 8-0, #132, migration 20261127100000)
+-- -----------------------------------------------------------------------------
+
+ALTER TABLE "weekly_logs"
+  ADD CONSTRAINT "ck_weekly_log_reviewer_required"
+    CHECK ("status" NOT IN ('REVIEWED', 'NEEDS_REVISION') OR "reviewedById" IS NOT NULL),
+  ADD CONSTRAINT "ck_weekly_log_submitted_content"
+    CHECK ("status" = 'DRAFT' OR btrim("activities") <> '');
+
+-- -----------------------------------------------------------------------------
 -- EVALUATIONS  (#72) — ratings and scores are on a 0-100 scale
 -- Weights summing to 100 across the ACTIVE criteria set is NOT a CHECK: it is
 -- an aggregate across rows, enforced by the admin config service inside a
@@ -129,6 +146,26 @@ ALTER TABLE "document_versions"
 ALTER TABLE "invitations"
   ADD CONSTRAINT "ck_invitation_role_org_pairing"
     CHECK (("role" = 'ORGANIZATION_SUPERVISOR') = ("organizationId" IS NOT NULL));
+
+-- -----------------------------------------------------------------------------
+-- ORGANIZATION LIFECYCLE
+-- -----------------------------------------------------------------------------
+
+ALTER TABLE "organizations"
+  ADD CONSTRAINT "organizations_approval_metadata_check" CHECK (
+    "status" NOT IN ('APPROVED', 'ACTIVE')
+    OR ("approvedByUserId" IS NOT NULL AND "approvedAt" IS NOT NULL)
+  ),
+  ADD CONSTRAINT "organizations_rejection_metadata_check" CHECK (
+    "status" <> 'REJECTED'
+    OR ("rejectedByUserId" IS NOT NULL AND "rejectedAt" IS NOT NULL
+        AND "rejectionReason" IS NOT NULL AND btrim("rejectionReason") <> '')
+  ),
+  ADD CONSTRAINT "organizations_suspension_metadata_check" CHECK (
+    "status" <> 'SUSPENDED'
+    OR ("suspendedByUserId" IS NOT NULL AND "suspendedAt" IS NOT NULL
+        AND "suspensionReason" IS NOT NULL AND btrim("suspensionReason") <> '')
+  );
 
 -- -----------------------------------------------------------------------------
 -- REGISTRATION REVIEWER (C1-D1): active department-scoped reviewer assignments

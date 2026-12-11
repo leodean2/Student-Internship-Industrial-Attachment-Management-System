@@ -2,11 +2,12 @@ import { z } from "zod";
 import { normalizeEmail } from "../../shared/validation/email";
 import { checkPassword, PASSWORD_POLICY_MESSAGE } from "../auth/password-policy";
 import { checkText } from "../../shared/validation/text";
-import { INVITABLE_ROLE } from "./invitation.types";
+import { INVITATION_ROLES } from "./invitation-roles";
 
 export const createInvitationBodySchema = z.strictObject({
   email: z.string().max(254).transform(normalizeEmail).pipe(z.string().email()),
-  role: z.literal(INVITABLE_ROLE),
+  role: z.enum(INVITATION_ROLES),
+  organizationId: z.string().uuid().nullish(),
 });
 
 const passwordSchema = z.string().superRefine((password, context) => {
