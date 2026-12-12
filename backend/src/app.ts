@@ -31,6 +31,19 @@ import { createApplicationOrgRouter } from "./modules/application/application-or
 import type { ApplicationOrgService } from "./modules/application/application-org.service";
 import { createEvaluationCriteriaRouter } from "./modules/evaluation-criterion/evaluation-criteria.routes";
 import type { EvaluationCriteriaService } from "./modules/evaluation-criterion/evaluation-criteria.service";
+import {
+  createIndustryEvaluationOrgRouter,
+  createIndustryEvaluationUniversityRouter,
+} from "./modules/industry-evaluation/industry-evaluation.routes";
+import type { IndustryEvaluationService } from "./modules/industry-evaluation/industry-evaluation.service";
+import { createFinalEvaluationRouter } from "./modules/final-evaluation/final-evaluation.routes";
+import type { FinalEvaluationService } from "./modules/final-evaluation/final-evaluation.service";
+import {
+  createFinalEvaluationAdminRouter,
+  createFinalEvaluationStudentRouter,
+} from "./modules/final-evaluation/final-evaluation-results.routes";
+import type { FinalEvaluationAdminService } from "./modules/final-evaluation/final-evaluation-admin.service";
+import type { FinalEvaluationStudentService } from "./modules/final-evaluation/final-evaluation-student.service";
 import { createReportingScheduleRouter } from "./modules/reporting-schedule/reporting-schedule.routes";
 import type { ReportingScheduleService } from "./modules/reporting-schedule/reporting-schedule.service";
 import { createTerminationReasonRouter } from "./modules/termination-reason/termination-reason.routes";
@@ -94,6 +107,10 @@ export interface AppDeps {
   applicationAdmin?: ApplicationAdminService;
   applicationOrg?: ApplicationOrgService;
   evaluationCriteria?: EvaluationCriteriaService;
+  industryEvaluations?: IndustryEvaluationService;
+  finalEvaluations?: FinalEvaluationService;
+  finalEvaluationStudent?: FinalEvaluationStudentService;
+  finalEvaluationAdmin?: FinalEvaluationAdminService;
   reportingSchedule?: ReportingScheduleService;
   terminationReasons?: TerminationReasonService;
   documentTypes?: DocumentTypeService;
@@ -189,6 +206,54 @@ export function createApp(deps: AppDeps): Express {
   }
   if (deps.evaluationCriteria) {
     api.use("/evaluation-criteria", createEvaluationCriteriaRouter(deps.evaluationCriteria, authenticate));
+  }
+  if (deps.industryEvaluations) {
+    api.use(
+      "/organization-supervisor/industry-evaluations",
+      createIndustryEvaluationOrgRouter(
+        deps.industryEvaluations,
+        authenticate,
+        requireRole("ORGANIZATION_SUPERVISOR"),
+      ),
+    );
+    api.use(
+      "/university/industry-evaluations",
+      createIndustryEvaluationUniversityRouter(
+        deps.industryEvaluations,
+        authenticate,
+        requireRole("UNIVERSITY_SUPERVISOR"),
+      ),
+    );
+  }
+  if (deps.finalEvaluations) {
+    api.use(
+      "/university/final-evaluations",
+      createFinalEvaluationRouter(
+        deps.finalEvaluations,
+        authenticate,
+        requireRole("UNIVERSITY_SUPERVISOR"),
+      ),
+    );
+  }
+  if (deps.finalEvaluationStudent) {
+    api.use(
+      "/final-evaluations",
+      createFinalEvaluationStudentRouter(
+        deps.finalEvaluationStudent,
+        authenticate,
+        requireRole("STUDENT"),
+      ),
+    );
+  }
+  if (deps.finalEvaluationAdmin) {
+    api.use(
+      "/admin/final-evaluations",
+      createFinalEvaluationAdminRouter(
+        deps.finalEvaluationAdmin,
+        authenticate,
+        requireRole("ADMIN"),
+      ),
+    );
   }
   if (deps.reportingSchedule) {
     api.use("/reporting-schedule", createReportingScheduleRouter(deps.reportingSchedule, authenticate));

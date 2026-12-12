@@ -232,3 +232,59 @@ conflicts; the student cannot edit or clear an acknowledgement.
 **Decision:** Visit details cannot be edited or deleted after creation. `visitType` remains optional
 free text. Visit summaries, observations, recommendations, and comments are validated at the HTTP
 request boundary; audit metadata contains identifiers and actions only, never visit content or comments.
+
+---
+
+## Decision #145 — Industry evaluation workflow
+
+**Status:** Approved.
+
+**Decision:** The assigned Organization Supervisor may save an industry evaluation in `ACTIVE`,
+`COMPLETION_PENDING`, or `ENDED_EARLY`. Every save must contain exactly one rating for every active
+`INDUSTRY` criterion. Identical saves create no version; changed saves create a complete immutable
+snapshot and are audited without rating or comment content.
+
+---
+
+## Decision #146 — Final draft and finalization status gates
+
+**Status:** Approved.
+
+**Decision:** The assigned University Supervisor may keep a private partial final draft while the
+attachment is `COMPLETION_PENDING` or `ENDED_EARLY`. Finalization requires every active `FINAL`
+criterion and a saved industry evaluation. Finalizing atomically freezes the industry evaluation,
+records the final evaluation, and moves `COMPLETION_PENDING` to `COMPLETED`; `ENDED_EARLY` retains
+its status.
+
+---
+
+## Decision #147 — Final score and outcome-only early completion
+
+**Status:** Approved.
+
+**Decision:** The final score is `sum(rating * weight) / 100`, using final-ratings weights only,
+rounded half-up to two decimal places. The University Supervisor chooses `SATISFACTORY`,
+`UNSATISFACTORY`, or `INCOMPLETE`; no pass mark is imposed. Finalization on `ENDED_EARLY` records
+the chosen outcome without changing status. Audit metadata excludes scores, ratings, and comments.
+
+---
+
+## Decision #148 — Reopening finalized evaluations
+
+**Status:** Approved.
+
+**Decision:** Only an Admin may reopen a finalized evaluation and must supply a reason of 10–1000
+characters. Reopen supersedes the old result and creates an empty draft for the assigned University
+Supervisor. Reopening `COMPLETED` returns it to `COMPLETION_PENDING`; `ENDED_EARLY` remains
+`ENDED_EARLY`; both clear the attachment outcome. The industry evaluation remains locked, students
+see no current result during reopen, and the reason is recorded in audit metadata.
+
+---
+
+## Decision #149 — Referenced criterion immutability
+
+**Status:** Approved.
+
+**Decision:** Phase 5 protection prevents both deletion and name/weight edits for a criterion that
+has any industry or final rating. Referencing rows are detected transactionally, and a replacement
+must use a new criterion code instead.

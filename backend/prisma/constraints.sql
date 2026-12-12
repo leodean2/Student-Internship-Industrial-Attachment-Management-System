@@ -128,6 +128,15 @@ ALTER TABLE "final_evaluations"
   ADD CONSTRAINT "ck_final_overall_score_range"
     CHECK ("overallScore" IS NULL OR "overallScore" BETWEEN 0 AND 100);
 
+ALTER TABLE "final_evaluations"
+  ADD CONSTRAINT "ck_final_evaluation_finalized_fields"
+    CHECK ("status" <> 'FINALIZED' OR
+      ("overallScore" IS NOT NULL AND "outcome" IS NOT NULL AND "finalizedAt" IS NOT NULL));
+
+ALTER TABLE "industry_evaluations"
+  ADD CONSTRAINT "ck_industry_evaluation_lock_paired"
+    CHECK ("isLocked" = ("lockedAt" IS NOT NULL));
+
 -- -----------------------------------------------------------------------------
 -- DOCUMENTS  (#68, #72)
 -- -----------------------------------------------------------------------------

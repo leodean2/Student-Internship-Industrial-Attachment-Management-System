@@ -46,6 +46,13 @@ import { ApplicationOrgService } from "./modules/application/application-org.ser
 import { PrismaApplicationOrgRepository } from "./modules/application/application-org.repository";
 import { EvaluationCriteriaService } from "./modules/evaluation-criterion/evaluation-criteria.service";
 import { PrismaEvaluationCriterionRepository } from "./modules/evaluation-criterion/evaluation-criteria.repository";
+import { IndustryEvaluationService } from "./modules/industry-evaluation/industry-evaluation.service";
+import { PrismaIndustryEvaluationRepository } from "./modules/industry-evaluation/industry-evaluation.repository";
+import { FinalEvaluationService } from "./modules/final-evaluation/final-evaluation.service";
+import { PrismaFinalEvaluationRepository } from "./modules/final-evaluation/final-evaluation.repository";
+import { PrismaFinalEvaluationResultsRepository } from "./modules/final-evaluation/final-evaluation-results.repository";
+import { FinalEvaluationStudentService } from "./modules/final-evaluation/final-evaluation-student.service";
+import { FinalEvaluationAdminService } from "./modules/final-evaluation/final-evaluation-admin.service";
 import { ReportingScheduleService } from "./modules/reporting-schedule/reporting-schedule.service";
 import { PrismaReportingScheduleRepository } from "./modules/reporting-schedule/reporting-schedule.repository";
 import { TerminationReasonService } from "./modules/termination-reason/termination-reason.service";
@@ -186,10 +193,39 @@ const applicationOrg = new ApplicationOrgService({
   runTx: prismaTxRunner(prisma),
 });
 
+const evaluationCriterionRepository = new PrismaEvaluationCriterionRepository();
+const auditRepository = new PrismaAuditRepository();
+const runAttachmentTx = prismaTxRunner(prisma);
+
 const evaluationCriteria = new EvaluationCriteriaService({
-  repo: new PrismaEvaluationCriterionRepository(),
-  audit: new PrismaAuditRepository(),
+  repo: evaluationCriterionRepository,
+  audit: auditRepository,
   runTx: prismaTxRunner(prisma),
+});
+
+const industryEvaluations = new IndustryEvaluationService({
+  repo: new PrismaIndustryEvaluationRepository(),
+  criteria: evaluationCriterionRepository,
+  audit: auditRepository,
+  runTx: runAttachmentTx,
+});
+
+const finalEvaluations = new FinalEvaluationService({
+  repo: new PrismaFinalEvaluationRepository(),
+  criteria: evaluationCriterionRepository,
+  audit: auditRepository,
+  runTx: runAttachmentTx,
+});
+
+const finalResults = new PrismaFinalEvaluationResultsRepository();
+const finalEvaluationStudent = new FinalEvaluationStudentService({
+  repo: finalResults,
+  runTx: runAttachmentTx,
+});
+const finalEvaluationAdmin = new FinalEvaluationAdminService({
+  repo: finalResults,
+  audit: auditRepository,
+  runTx: runAttachmentTx,
 });
 
 const reportingSchedule = new ReportingScheduleService({
@@ -271,6 +307,10 @@ const app = createApp({
   applicationAdmin,
   applicationOrg,
   evaluationCriteria,
+  industryEvaluations,
+  finalEvaluations,
+  finalEvaluationStudent,
+  finalEvaluationAdmin,
   reportingSchedule,
   terminationReasons,
   documentTypes,
