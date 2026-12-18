@@ -162,6 +162,13 @@ export class ApplicationOrgService {
           attachmentId: attachment.id,
         },
       });
+      const parties = await notifications.attachmentParties(tx, attachment.id);
+      if (!parties) throw new Error("Created attachment is missing notification parties.");
+      await notifications.emit(tx, "APPLICATION_ACCEPTED", {
+        recipientUserIds: [parties.studentUserId],
+        actorUserId: actor.userId,
+        entityId: attachment.id,
+      });
       await audit.record(tx, {
         actorUserId: actor.userId,
         action: "ATTACHMENT_CREATED",
@@ -174,22 +181,6 @@ export class ApplicationOrgService {
           reportingPeriodLengthDays: periodLengthDays,
           ...(previousAttachmentId === null ? {} : { previousAttachmentId }),
         },
-      });
-      const parties = await notifications.attachmentParties(tx, attachment.id);
-      if (!parties) throw new Error("Created attachment is missing notification parties.");
-      await notifications.emit(tx, "APPLICATION_ACCEPTED", {
-        recipientUserIds: [parties.studentUserId],
-        actorUserId: actor.userId,
-        entityId: attachment.id,
-      });
-      await notifications.emit(tx, "ATTACHMENT_CONFIRMED", {
-        recipientUserIds: [
-          parties.studentUserId,
-          parties.organizationSupervisorUserId,
-          ...(parties.universitySupervisorUserId ? [parties.universitySupervisorUserId] : []),
-        ],
-        actorUserId: actor.userId,
-        entityId: attachment.id,
       });
       return toOrgApplicationView(await this.reload(tx, id), scope.profileIds);
     });

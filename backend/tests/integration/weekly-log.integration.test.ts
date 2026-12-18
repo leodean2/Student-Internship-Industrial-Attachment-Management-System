@@ -14,6 +14,7 @@ import { PrismaWeeklyLogReviewRepository } from "../../src/modules/weekly-log/we
 import { WeeklyLogReviewService } from "../../src/modules/weekly-log/weekly-log-review.service";
 import { PrismaWeeklyLogRepository } from "../../src/modules/weekly-log/weekly-log.repository";
 import { WeeklyLogService } from "../../src/modules/weekly-log/weekly-log.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const enabled = process.env.RUN_WEEKLY_LOG_INTEGRATION === "true";
@@ -46,10 +47,15 @@ describe.skipIf(!connectionString || !enabled || !disposable)("weekly logs on Po
   const runTx = () => prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 });
   const audit = () => new PrismaAuditRepository();
   const student = (repo = new PrismaWeeklyLogRepository(), log: Pick<AuditRepository, "record"> = audit()) =>
-    new WeeklyLogService({ repo, audit: log, runTx: runTx() });
+    new WeeklyLogService({ repo, audit: log, runTx: runTx(), notifications: createTestNotificationEmitter().emitter });
   const reviewer = (repo = new PrismaWeeklyLogReviewRepository(), log: Pick<AuditRepository, "record"> = audit()) =>
-    new WeeklyLogReviewService({ repo, audit: log, runTx: runTx() });
-  const org = () => new WeeklyLogOrgService({ repo: new PrismaWeeklyLogOrgRepository(), audit: audit(), runTx: runTx() });
+    new WeeklyLogReviewService({ repo, audit: log, runTx: runTx(), notifications: createTestNotificationEmitter().emitter });
+  const org = () => new WeeklyLogOrgService({
+    repo: new PrismaWeeklyLogOrgRepository(),
+    audit: audit(),
+    runTx: runTx(),
+    notifications: createTestNotificationEmitter().emitter,
+  });
   const adminLogs = () => new WeeklyLogAdminService({ repo: new PrismaWeeklyLogAdminRepository(), runTx: runTx() });
 
   const actor = (userId: string, role: string, profileIds: object = {}) =>

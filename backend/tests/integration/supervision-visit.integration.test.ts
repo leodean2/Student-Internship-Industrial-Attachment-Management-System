@@ -8,6 +8,7 @@ import type { ActorContext } from "../../src/modules/auth/actor-context";
 import { PrismaSupervisionVisitRepository } from "../../src/modules/supervision-visit/supervision-visit.repository";
 import { SupervisionVisitService } from "../../src/modules/supervision-visit/supervision-visit.service";
 import { createVisitBodySchema } from "../../src/modules/supervision-visit/supervision-visit.validation";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const enabled = process.env.RUN_SUPERVISION_VISIT_INTEGRATION === "true";
@@ -49,6 +50,7 @@ describe.skipIf(!connectionString || !enabled || !disposable)("supervision visit
       repo: new PrismaSupervisionVisitRepository(),
       audit,
       runTx: runTx(),
+      notifications: createTestNotificationEmitter().emitter,
     });
 
   const actor = (userId: string, role: string, profileIds: object = {}) =>

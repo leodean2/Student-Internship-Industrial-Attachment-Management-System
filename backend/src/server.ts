@@ -216,6 +216,7 @@ const industryEvaluations = new IndustryEvaluationService({
   criteria: evaluationCriterionRepository,
   audit: auditRepository,
   runTx: runAttachmentTx,
+  notifications,
 });
 
 const finalEvaluations = new FinalEvaluationService({
@@ -223,6 +224,7 @@ const finalEvaluations = new FinalEvaluationService({
   criteria: evaluationCriterionRepository,
   audit: auditRepository,
   runTx: runAttachmentTx,
+  notifications,
 });
 
 const finalResults = new PrismaFinalEvaluationResultsRepository();
@@ -234,6 +236,7 @@ const finalEvaluationAdmin = new FinalEvaluationAdminService({
   repo: finalResults,
   audit: auditRepository,
   runTx: runAttachmentTx,
+  notifications,
 });
 
 const notificationInbox = new NotificationInboxService({
@@ -270,24 +273,28 @@ const terminations = new TerminationService({
   repo: new PrismaTerminationRepository(),
   audit: new PrismaAuditRepository(),
   runTx: prismaTxRunner(prisma),
+  notifications,
 });
 
 const weeklyLogs = new WeeklyLogService({
   repo: new PrismaWeeklyLogRepository(),
   audit: new PrismaAuditRepository(),
   runTx: prismaTxRunner(prisma),
+  notifications,
 });
 
 const weeklyLogReviews = new WeeklyLogReviewService({
   repo: new PrismaWeeklyLogReviewRepository(),
   audit: new PrismaAuditRepository(),
   runTx: prismaTxRunner(prisma),
+  notifications,
 });
 
 const weeklyLogOrg = new WeeklyLogOrgService({
   repo: new PrismaWeeklyLogOrgRepository(),
   audit: new PrismaAuditRepository(),
   runTx: prismaTxRunner(prisma),
+  notifications,
 });
 
 const weeklyLogAdmin = new WeeklyLogAdminService({
@@ -299,6 +306,7 @@ const supervisionVisits = new SupervisionVisitService({
   repo: new PrismaSupervisionVisitRepository(),
   audit: new PrismaAuditRepository(),
   runTx: prismaTxRunner(prisma),
+  notifications,
 });
 
 const app = createApp({

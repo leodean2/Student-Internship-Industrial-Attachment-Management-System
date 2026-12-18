@@ -11,12 +11,14 @@ import type {
   IndustryEvaluationSnapshotEntry,
 } from "./industry-evaluation.repository";
 import type { SaveIndustryEvaluationInput } from "./industry-evaluation.validation";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface IndustryEvaluationServiceDeps {
   repo: IndustryEvaluationRepository;
   criteria: Pick<EvaluationCriterionRepository, "lockType" | "findActiveByType">;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
+  notifications: NotificationEmitter;
 }
 
 const WRITABLE_STATUSES: readonly AttachmentStatus[] = ["ACTIVE", "COMPLETION_PENDING", "ENDED_EARLY"];
@@ -70,7 +72,7 @@ export class IndustryEvaluationService {
     input: SaveIndustryEvaluationInput,
   ): Promise<IndustryEvaluationView> {
     this.requireOrganizationSupervisor(actor);
-    const { repo, criteria, audit, runTx } = this.deps;
+    const { repo, criteria, audit, runTx, notifications } = this.deps;
 
     return runTx(async (tx) => {
       const attachment = await repo.lockAttachment(tx, attachmentId);
@@ -83,6 +85,7 @@ export class IndustryEvaluationService {
       this.requireCompleteRatings(activeCriteria, input);
 
       let current = await repo.lockEvaluation(tx, attachmentId);
+      const isFirstSave = current === null;
       if (attachment.hasFinalizedEvaluation || current?.isLocked) {
         throw Errors.conflict("The industry evaluation is locked.");
       }
@@ -120,6 +123,14 @@ export class IndustryEvaluationService {
         targetId: current.id,
         metadata: { versionNumber },
       });
+      if (isFirstSave) {
+        const parties = await notifications.attachmentParties(tx, attachmentId);
+        await notifications.emit(tx, "INDUSTRY_EVALUATION_FIRST_SAVED", {
+          recipientUserIds: parties?.universitySupervisorUserId ? [parties.universitySupervisorUserId] : [],
+          actorUserId: actor.userId,
+          entityId: current.id,
+        });
+      }
 
       const saved = await repo.findEvaluation(tx, attachmentId);
       if (!saved) throw new Error("Industry evaluation disappeared after it was saved.");

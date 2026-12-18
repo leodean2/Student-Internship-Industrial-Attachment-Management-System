@@ -11,6 +11,7 @@ import type {
 } from "../../src/modules/weekly-log/weekly-log.repository";
 import { WeeklyLogService } from "../../src/modules/weekly-log/weekly-log.service";
 import { logContentBodySchema, periodNumberParam } from "../../src/modules/weekly-log/weekly-log.validation";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const actorOf = (userId: string, roles: string[], student?: string): ActorContext =>
   ({
@@ -172,21 +173,31 @@ function build(options: { attachment?: Partial<AttachmentForLogs>; logs?: Weekly
       events.push(event);
     },
   };
+  const notifications = createTestNotificationEmitter();
   const runTx: TxRunner = async (fn) => {
     const snapshot = new Map([...repo.logs].map(([k, v]) => [k, clone(v)]));
     const count = events.length;
+    const notificationCount = notifications.events.length;
     try {
       return await fn({} as Tx);
     } catch (error) {
       repo.logs = snapshot;
       events.length = count;
+      notifications.events.length = notificationCount;
       throw error;
     }
   };
   return {
-    service: new WeeklyLogService({ repo, audit, runTx, now: async () => NOW }),
+    service: new WeeklyLogService({
+      repo,
+      audit,
+      runTx,
+      now: async () => NOW,
+      notifications: notifications.emitter,
+    }),
     repo,
     events,
+    notifications,
     failAudit: () => (auditFails = true),
   };
 }
@@ -257,7 +268,7 @@ describe("WeeklyLogService.saveDraft", () => {
 
 describe("WeeklyLogService.submit", () => {
   it("submits a draft as version 1 and audits without content", async () => {
-    const { service, repo, events } = build({ logs: [logOf()] });
+    const { service, repo, events, notifications } = build({ logs: [logOf()] });
     const view = await service.submit(student, "att-1", 2);
     expect(view).toMatchObject({ status: "SUBMITTED", versionCount: 1, late: false });
     expect(repo.logs.get("att-1:2")?.versions).toHaveLength(1);
@@ -268,10 +279,18 @@ describe("WeeklyLogService.submit", () => {
       fromStatus: "DRAFT",
       toStatus: "SUBMITTED",
     });
+    expect(notifications.events[0]).toMatchObject({
+      key: "WEEKLY_LOG_SUBMITTED",
+      params: {
+        recipientUserIds: ["university-user-att-1"],
+        actorUserId: student.userId,
+        entityId: "log-1",
+      },
+    });
   });
 
   it("resubmits NEEDS_REVISION as version 2 and clears review and verification", async () => {
-    const { service, repo } = build({
+    const { service, repo, notifications } = build({
       logs: [logOf({
         status: "NEEDS_REVISION",
         reviewedById: "uni-user-1",
@@ -289,6 +308,8 @@ describe("WeeklyLogService.submit", () => {
       orgVerifiedAt: null,
     });
     expect(repo.logs.get("att-1:2")).toMatchObject({ reviewedById: null, orgVerifiedBy: null });
+    expect(notifications.events).toHaveLength(1);
+    expect(notifications.events[0]?.key).toBe("WEEKLY_LOG_SUBMITTED");
   });
 
   it("requires 20 characters and rejects submitting twice", async () => {
@@ -296,6 +317,8 @@ describe("WeeklyLogService.submit", () => {
     await expect(short.service.submit(student, "att-1", 2)).rejects.toThrow();
     const submitted = build({ logs: [logOf({ status: "SUBMITTED" })] });
     await expect(submitted.service.submit(student, "att-1", 2)).rejects.toThrow(/Cannot submit/);
+    expect(short.notifications.events).toHaveLength(0);
+    expect(submitted.notifications.events).toHaveLength(0);
   });
 
   it("flags late submissions but accepts them", async () => {
@@ -309,6 +332,25 @@ describe("WeeklyLogService.submit", () => {
     await expect(service.submit(student, "att-1", 2)).rejects.toThrow(/audit unavailable/);
     expect(repo.logs.get("att-1:2")?.versions).toHaveLength(0);
     expect(repo.logs.get("att-1:2")?.status).toBe("DRAFT");
+  });
+
+  it("still submits without a supervisor and emits no recipient", async () => {
+    const { service, notifications } = build({ logs: [logOf()] });
+    notifications.emitter.attachmentParties = async () => ({
+      studentUserId: student.userId,
+      organizationSupervisorUserId: "org-user",
+      universitySupervisorUserId: null,
+    });
+    await service.submit(student, "att-1", 2);
+    expect(notifications.events[0]?.params.recipientUserIds).toEqual([]);
+  });
+
+  it("rolls back submission when its notification write fails", async () => {
+    const { service, repo, notifications } = build({ logs: [logOf()] });
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.submit(student, "att-1", 2)).rejects.toThrow("notification unavailable");
+    expect(repo.logs.get("att-1:2")?.status).toBe("DRAFT");
+    expect(repo.logs.get("att-1:2")?.versions).toHaveLength(0);
   });
 });
 

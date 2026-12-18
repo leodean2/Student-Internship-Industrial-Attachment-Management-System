@@ -18,6 +18,7 @@ export interface NotificationEmitter {
   studentUserId(tx: Tx, studentId: string): Promise<string | null>;
   attachmentParties(tx: Tx, attachmentId: string): Promise<AttachmentParties | null>;
   organizationSupervisorUserIds(tx: Tx, organizationId: string): Promise<string[]>;
+  adminUserIds(tx: Tx): Promise<string[]>;
 }
 
 export class NotificationService {

@@ -12,11 +12,13 @@ import {
   type TerminationRepository,
 } from "./termination.repository";
 import type { TerminateInput } from "./termination.validation";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface TerminationServiceDeps {
   repo: TerminationRepository;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
+  notifications: NotificationEmitter;
 }
 
 export function toAdminTerminationView(record: AdminTerminationRecord) {
@@ -57,7 +59,7 @@ export class TerminationService {
   constructor(private readonly deps: TerminationServiceDeps) {}
 
   async terminate(actor: ActorContext, input: TerminateInput): Promise<TerminationOutcome> {
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const attachment = await repo.lockAttachment(tx, input.attachmentId);
       const initiatedByType = attachment ? this.initiatorOf(actor, attachment) : null;
@@ -99,6 +101,26 @@ export class TerminationService {
           requiresAdminClearanceForReapplication: category.requiresAdminClearanceForReapplication,
         },
       });
+      const parties = await notifications.attachmentParties(tx, attachment.id);
+      await notifications.emit(tx, "ATTACHMENT_TERMINATED", {
+        recipientUserIds: parties
+          ? [
+              parties.studentUserId,
+              parties.organizationSupervisorUserId,
+              ...(parties.universitySupervisorUserId ? [parties.universitySupervisorUserId] : []),
+            ]
+          : [],
+        actorUserId: actor.userId,
+        entityId: attachment.id,
+      });
+      if (category.requiresAdminClearanceForReapplication) {
+        await notifications.emit(tx, "ATTACHMENT_CLEARANCE_REQUIRED", {
+          recipientUserIds: await notifications.adminUserIds(tx),
+          actorUserId: actor.userId,
+          entityId: attachment.id,
+          dedupeKey: attachment.id,
+        });
+      }
       return {
         attachmentId: attachment.id,
         status: "ENDED_EARLY",
@@ -111,7 +133,7 @@ export class TerminationService {
 
   async grantClearance(actor: ActorContext, attachmentId: string): Promise<AdminTerminationView> {
     this.assertAdmin(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const termination = await repo.lockTermination(tx, attachmentId);
       if (!termination) throw Errors.notFound("Termination not found.");
@@ -125,6 +147,12 @@ export class TerminationService {
         targetType: "Attachment",
         targetId: attachmentId,
         metadata: { reasonCategoryId: termination.reasonCategoryId },
+      });
+      const parties = await notifications.attachmentParties(tx, attachmentId);
+      await notifications.emit(tx, "ATTACHMENT_CLEARANCE_GRANTED", {
+        recipientUserIds: parties ? [parties.studentUserId] : [],
+        actorUserId: actor.userId,
+        entityId: attachmentId,
       });
       const fresh = await repo.findAdminByAttachmentId(tx, attachmentId);
       if (!fresh) throw Errors.notFound("Termination not found.");

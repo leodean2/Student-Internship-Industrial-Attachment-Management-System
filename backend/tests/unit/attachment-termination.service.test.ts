@@ -16,6 +16,7 @@ import {
   adminTerminationListQuerySchema,
   terminateBodySchema,
 } from "../../src/modules/attachment-termination/termination.validation";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const NOW = new Date("2026-11-20T10:00:00.000Z");
 
@@ -189,23 +190,27 @@ function build(initial: AttachmentForTermination[] = [attachment()]) {
       events.push(event);
     },
   };
+  const notifications = createTestNotificationEmitter();
   const runTx: TxRunner = async (fn) => {
     const attachments = new Map([...repo.attachments].map(([key, value]) => [key, { ...value }]));
     const terminations = new Map([...repo.terminations].map(([key, value]) => [key, { ...value }]));
     const count = events.length;
+    const notificationCount = notifications.events.length;
     try {
       return await fn({} as Tx);
     } catch (error) {
       repo.attachments = attachments;
       repo.terminations = terminations;
       events.length = count;
+      notifications.events.length = notificationCount;
       throw error;
     }
   };
   return {
-    service: new TerminationService({ repo, audit, runTx }),
+    service: new TerminationService({ repo, audit, runTx, notifications: notifications.emitter }),
     repo,
     events,
+    notifications,
     failAudit: () => (auditFails = true),
   };
 }
@@ -221,7 +226,7 @@ const input = (
 
 describe("TerminationService.terminate", () => {
   it("lets the student end their own CONFIRMED attachment, recording the record and the audit without the description", async () => {
-    const { service, repo, events } = build([attachment({ status: "CONFIRMED" })]);
+    const { service, repo, events, notifications } = build([attachment({ status: "CONFIRMED" })]);
     const outcome = await service.terminate(student, input());
     expect(outcome).toEqual({
       attachmentId: "att-1",
@@ -253,6 +258,15 @@ describe("TerminationService.terminate", () => {
       }),
     ]);
     expect(JSON.stringify(events[0]?.metadata)).not.toContain("workable");
+    expect(notifications.events[0]).toMatchObject({
+      key: "ATTACHMENT_TERMINATED",
+      params: {
+        recipientUserIds: ["student-user-att-1", "organization-user-att-1", "university-user-att-1"],
+        actorUserId: student.userId,
+        entityId: "att-1",
+      },
+    });
+    expect(notifications.events).toHaveLength(1);
     expect(repo.calls.indexOf("lock:att-1")).toBeLessThan(repo.calls.indexOf("categoryLock:cat-1"));
   });
 
@@ -314,10 +328,11 @@ describe("TerminationService.terminate", () => {
   it.each(["COMPLETION_PENDING", "COMPLETED", "ENDED_EARLY"] as const)(
     "refuses to terminate an attachment that is %s",
     async (status) => {
-      const { service, repo, events } = build([attachment({ status })]);
+      const { service, repo, events, notifications } = build([attachment({ status })]);
       await expect(service.terminate(student, input())).rejects.toThrow(/Cannot terminate/);
       expect(repo.terminations.size).toBe(0);
       expect(events).toHaveLength(0);
+      expect(notifications.events).toHaveLength(0);
     },
   );
 
@@ -340,9 +355,18 @@ describe("TerminationService.terminate", () => {
   });
 
   it("reports whether the category requires clearance before reapplying", async () => {
-    const { service } = build();
+    const { service, notifications } = build();
     await expect(service.terminate(student, input({ reasonCategoryId: "cat-clearance" }))).resolves.toMatchObject({
       requiresAdminClearanceForReapplication: true,
+    });
+    expect(notifications.events[1]).toMatchObject({
+      key: "ATTACHMENT_CLEARANCE_REQUIRED",
+      params: {
+        recipientUserIds: ["admin-user-1", "admin-user-2"],
+        actorUserId: student.userId,
+        entityId: "att-1",
+        dedupeKey: "att-1",
+      },
     });
   });
 
@@ -353,6 +377,14 @@ describe("TerminationService.terminate", () => {
     expect(repo.terminations.size).toBe(0);
     expect(repo.attachments.get("att-1")?.status).toBe("ACTIVE");
     expect(events).toHaveLength(0);
+  });
+
+  it("rolls termination back when its notification write fails", async () => {
+    const { service, repo, notifications } = build();
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.terminate(student, input())).rejects.toThrow("notification unavailable");
+    expect(repo.terminations.size).toBe(0);
+    expect(repo.attachments.get("att-1")?.status).toBe("ACTIVE");
   });
 
   it("rolls the termination record back when the conditional status update loses a race", async () => {
@@ -370,11 +402,12 @@ describe("TerminationService.grantClearance", () => {
     const ctx = build();
     await ctx.service.terminate(student, input({ reasonCategoryId: category }));
     ctx.events.length = 0;
+    ctx.notifications.events.length = 0;
     return ctx;
   };
 
   it("grants clearance for a clearance-requiring termination, recording the Admin and the time", async () => {
-    const { service, repo, events } = await terminated();
+    const { service, repo, events, notifications } = await terminated();
     const view = await service.grantClearance(admin, "att-1");
     expect(view).toMatchObject({
       clearanceGrantedAt: NOW,
@@ -393,6 +426,14 @@ describe("TerminationService.grantClearance", () => {
         metadata: { reasonCategoryId: "cat-clearance" },
       }),
     ]);
+    expect(notifications.events[0]).toMatchObject({
+      key: "ATTACHMENT_CLEARANCE_GRANTED",
+      params: {
+        recipientUserIds: ["student-user-att-1"],
+        actorUserId: admin.userId,
+        entityId: "att-1",
+      },
+    });
   });
 
   it("refuses a termination whose category does not require clearance", async () => {
@@ -422,6 +463,13 @@ describe("TerminationService.grantClearance", () => {
     const { service, repo, failAudit } = await terminated();
     failAudit();
     await expect(service.grantClearance(admin, "att-1")).rejects.toThrow(/audit unavailable/);
+    expect(repo.terminations.get("att-1")?.clearanceGrantedAt).toBeNull();
+  });
+
+  it("rolls clearance back when its notification write fails", async () => {
+    const { service, repo, notifications } = await terminated();
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.grantClearance(admin, "att-1")).rejects.toThrow("notification unavailable");
     expect(repo.terminations.get("att-1")?.clearanceGrantedAt).toBeNull();
   });
 });

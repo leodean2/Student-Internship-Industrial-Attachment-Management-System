@@ -15,12 +15,14 @@ import {
 } from "./weekly-log.periods";
 import type { AttachmentForLogs, LogContent, WeeklyLogRecord, WeeklyLogRepository } from "./weekly-log.repository";
 import { ACTIVITIES_MIN_TO_SUBMIT, type LogContentInput } from "./weekly-log.validation";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface WeeklyLogServiceDeps {
   repo: WeeklyLogRepository;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
   now?: (tx: Tx) => Promise<Date>;
+  notifications: NotificationEmitter;
 }
 
 const WRITABLE_ATTACHMENT_STATUSES: readonly AttachmentStatus[] = ["ACTIVE", "COMPLETION_PENDING"];
@@ -160,7 +162,7 @@ export class WeeklyLogService {
     content: LogContentInput,
   ): Promise<WeeklyLogView> {
     const studentId = this.studentIdOf(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const attachment = await this.lockOwnedAttachment(tx, studentId, attachmentId);
       this.requireWritable(attachment);
@@ -190,7 +192,7 @@ export class WeeklyLogService {
 
   async submit(actor: ActorContext, attachmentId: string, periodNumber: number): Promise<WeeklyLogView> {
     const studentId = this.studentIdOf(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const attachment = await this.lockOwnedAttachment(tx, studentId, attachmentId);
       this.requireWritable(attachment);
@@ -214,6 +216,12 @@ export class WeeklyLogService {
         targetType: "WeeklyLog",
         targetId: log.id,
         metadata: { attachmentId, periodNumber, versionNumber, fromStatus, toStatus: "SUBMITTED" },
+      });
+      const parties = await notifications.attachmentParties(tx, attachmentId);
+      await notifications.emit(tx, "WEEKLY_LOG_SUBMITTED", {
+        recipientUserIds: parties?.universitySupervisorUserId ? [parties.universitySupervisorUserId] : [],
+        actorUserId: actor.userId,
+        entityId: log.id,
       });
       return toWeeklyLogView(await this.reload(tx, attachmentId, periodNumber), window);
     });

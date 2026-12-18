@@ -21,12 +21,14 @@ import {
   type WeeklyLogReviewRepository,
 } from "./weekly-log-review.repository";
 import type { AwaitingReviewQuery, ReviewInput } from "./weekly-log-review.validation";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface WeeklyLogReviewServiceDeps {
   repo: WeeklyLogReviewRepository;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
   now?: (tx: Tx) => Promise<Date>;
+  notifications: NotificationEmitter;
 }
 
 export function toReviewLogView(log: WeeklyLogRecord, window: PeriodWindow, attachment: AttachmentForReview) {
@@ -178,7 +180,7 @@ export class WeeklyLogReviewService {
     input: ReviewInput,
   ): Promise<ReviewLogView> {
     const profileId = this.profileIdOf(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const attachment = await this.assignedAttachment(tx, profileId, attachmentId, true);
       if (!REVIEWABLE_ATTACHMENT_STATUSES.includes(attachment.status)) {
@@ -211,6 +213,16 @@ export class WeeklyLogReviewService {
           toStatus: input.decision,
         },
       });
+      const parties = await notifications.attachmentParties(tx, attachmentId);
+      await notifications.emit(
+        tx,
+        input.decision === "REVIEWED" ? "WEEKLY_LOG_REVIEWED" : "WEEKLY_LOG_REVISION_REQUESTED",
+        {
+          recipientUserIds: parties ? [parties.studentUserId] : [],
+          actorUserId: actor.userId,
+          entityId: log.id,
+        },
+      );
 
       const fresh = await repo.findLog(tx, attachmentId, periodNumber);
       if (!fresh) throw Errors.notFound(LOG_NOT_FOUND);

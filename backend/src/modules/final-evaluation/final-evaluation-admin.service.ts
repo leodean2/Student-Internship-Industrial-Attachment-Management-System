@@ -6,11 +6,13 @@ import { Errors } from "../../shared/errors";
 import type { FinalEvaluationResultsRepository } from "./final-evaluation-results.repository";
 import type { AdminResultsQuery, ReopenInput } from "./final-evaluation-results.validation";
 import { toResultView } from "./final-evaluation-results.view";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface FinalEvaluationAdminServiceDeps {
   repo: FinalEvaluationResultsRepository;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
+  notifications: NotificationEmitter;
 }
 
 const CHANGED = "This evaluation was changed by someone else. Reload and try again.";
@@ -34,7 +36,7 @@ export class FinalEvaluationAdminService {
 
   async reopen(actor: ActorContext, attachmentId: string, input: ReopenInput) {
     this.assertAdmin(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const attachment = await repo.lockAttachment(tx, attachmentId);
       if (!attachment) throw Errors.notFound("Attachment not found.");
@@ -63,6 +65,14 @@ export class FinalEvaluationAdminService {
         targetType: "FinalEvaluation",
         targetId: newId,
         metadata: { attachmentId, supersededId: current.id, fromStatus, toStatus, reason: input.reason },
+      });
+      const parties = await notifications.attachmentParties(tx, attachmentId);
+      await notifications.emit(tx, "FINAL_EVALUATION_REOPENED", {
+        recipientUserIds: parties
+          ? [parties.studentUserId, ...(parties.universitySupervisorUserId ? [parties.universitySupervisorUserId] : [])]
+          : [],
+        actorUserId: actor.userId,
+        entityId: newId,
       });
       return { attachmentId, status: toStatus, supersededId: current.id, newEvaluationId: newId };
     });

@@ -3,6 +3,7 @@ import {
   FinalEvaluationService,
   computeOverallScore,
 } from "../../src/modules/final-evaluation/final-evaluation.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const supervisor = {
   userId: "u1",
@@ -72,13 +73,15 @@ function setup(options: {
       if (options.auditFails) throw new Error("audit unavailable");
     }),
   };
+  const notifications = createTestNotificationEmitter();
   const service = new FinalEvaluationService({
     repo: repo as any,
     criteria: criteria as any,
     audit,
     runTx: ((fn: any) => fn({})) as any,
+    notifications: notifications.emitter,
   });
-  return { repo, audit, criteria, service };
+  return { repo, audit, criteria, service, notifications };
 }
 
 describe("computeOverallScore", () => {
@@ -112,10 +115,11 @@ describe("FinalEvaluationService", () => {
   });
 
   it("refuses to finalize a draft missing a criterion", async () => {
-    const { repo, audit, service } = setup({ current: { ratings: [rated(c1, 80)] } });
+    const { repo, audit, service, notifications } = setup({ current: { ratings: [rated(c1, 80)] } });
     await expect(service.finalize(supervisor, "a1", { outcome: "SATISFACTORY" })).rejects.toThrow();
     expect(repo.markFinalized).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
+    expect(notifications.events).toHaveLength(0);
   });
 
   it("refuses to finalize an evaluation that is already finalized", async () => {
@@ -131,7 +135,7 @@ describe("FinalEvaluationService", () => {
   });
 
   it("finalizes, freezes the industry evaluation, completes the attachment and audits without scores", async () => {
-    const { repo, audit, service } = setup();
+    const { repo, audit, service, notifications } = setup();
     await service.finalize(supervisor, "a1", { outcome: "SATISFACTORY" });
     expect(repo.markFinalized).toHaveBeenCalledWith(
       expect.anything(),
@@ -146,6 +150,19 @@ describe("FinalEvaluationService", () => {
       "ATTACHMENT_COMPLETED",
     ]);
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain("76.00");
+    expect(notifications.events[0]).toMatchObject({
+      key: "FINAL_EVALUATION_FINALIZED",
+      params: { recipientUserIds: ["student-user-a1"], actorUserId: supervisor.userId, entityId: "f1" },
+    });
+  });
+
+  it("rejects finalization when its notification write fails", async () => {
+    const { repo, service, notifications } = setup();
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.finalize(supervisor, "a1", { outcome: "SATISFACTORY" })).rejects.toThrow(
+      "notification unavailable",
+    );
+    expect(repo.markFinalized).toHaveBeenCalled();
   });
 
   it("records the outcome on an ENDED_EARLY attachment without a completion audit", async () => {

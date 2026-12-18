@@ -15,6 +15,7 @@ import { PrismaFinalEvaluationRepository } from "../../src/modules/final-evaluat
 import { FinalEvaluationService } from "../../src/modules/final-evaluation/final-evaluation.service";
 import { PrismaIndustryEvaluationRepository } from "../../src/modules/industry-evaluation/industry-evaluation.repository";
 import { IndustryEvaluationService } from "../../src/modules/industry-evaluation/industry-evaluation.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const enabled = process.env.RUN_EVALUATION_WORKFLOW_INTEGRATION === "true";
@@ -47,14 +48,36 @@ describe.skipIf(!connectionString || !enabled || !disposable)(
     const audit = () => new PrismaAuditRepository();
     const criteriaRepo = () => new PrismaEvaluationCriterionRepository();
     const industry = (repo = new PrismaIndustryEvaluationRepository(), log: Pick<AuditRepository, "record"> = audit()) =>
-      new IndustryEvaluationService({ repo, criteria: criteriaRepo(), audit: log, runTx: runTx() });
+      new IndustryEvaluationService({
+        repo,
+        criteria: criteriaRepo(),
+        audit: log,
+        runTx: runTx(),
+        notifications: createTestNotificationEmitter().emitter,
+      });
     const finals = (repo = new PrismaFinalEvaluationRepository(), log: Pick<AuditRepository, "record"> = audit()) =>
-      new FinalEvaluationService({ repo, criteria: criteriaRepo(), audit: log, runTx: runTx() });
+      new FinalEvaluationService({
+        repo,
+        criteria: criteriaRepo(),
+        audit: log,
+        runTx: runTx(),
+        notifications: createTestNotificationEmitter().emitter,
+      });
     const resultsRepo = () => new PrismaFinalEvaluationResultsRepository();
-    const adminService = () => new FinalEvaluationAdminService({ repo: resultsRepo(), audit: audit(), runTx: runTx() });
+    const adminService = () => new FinalEvaluationAdminService({
+      repo: resultsRepo(),
+      audit: audit(),
+      runTx: runTx(),
+      notifications: createTestNotificationEmitter().emitter,
+    });
     const studentService = () => new FinalEvaluationStudentService({ repo: resultsRepo(), runTx: runTx() });
     const terminations = () =>
-      new TerminationService({ repo: new PrismaTerminationRepository(), audit: audit(), runTx: runTx() });
+      new TerminationService({
+        repo: new PrismaTerminationRepository(),
+        audit: audit(),
+        runTx: runTx(),
+        notifications: createTestNotificationEmitter().emitter,
+      });
 
     const actor = (userId: string, role: string, profileIds: object = {}) =>
       ({

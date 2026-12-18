@@ -8,6 +8,7 @@ import type {
   WeeklyLogOrgRepository,
 } from "../../src/modules/weekly-log/weekly-log-org.repository";
 import { WeeklyLogOrgService } from "../../src/modules/weekly-log/weekly-log-org.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const actor = {
   userId: "u1",
@@ -76,17 +77,29 @@ function build(over: { attachment?: Partial<AttachmentForOrg>; log?: Partial<Wee
       events.push(event);
     },
   };
-  const runTx: TxRunner = async (fn) => fn({} as Tx);
+  const notifications = createTestNotificationEmitter();
+  const runTx: TxRunner = async (fn) => {
+    const count = events.length;
+    const notificationCount = notifications.events.length;
+    try {
+      return await fn({} as Tx);
+    } catch (error) {
+      events.length = count;
+      notifications.events.length = notificationCount;
+      throw error;
+    }
+  };
   return {
-    service: new WeeklyLogOrgService({ repo, audit, runTx }),
+    service: new WeeklyLogOrgService({ repo, audit, runTx, notifications: notifications.emitter }),
     repo,
     events,
+    notifications,
   };
 }
 
 describe("WeeklyLogOrgService.verify", () => {
   it("verifies and audits without log content", async () => {
-    const { repo, service, events } = build();
+    const { repo, service, events, notifications } = build();
     const view = await service.verify(actor, "a1", 1, 1);
     expect(view).toMatchObject({ status: "SUBMITTED", versionNumber: 1, studentName: "Test Student" });
     expect(events).toEqual([
@@ -95,6 +108,10 @@ describe("WeeklyLogOrgService.verify", () => {
         metadata: { attachmentId: "a1", periodNumber: 1, versionNumber: 1 },
       }),
     ]);
+    expect(notifications.events[0]).toMatchObject({
+      key: "WEEKLY_LOG_ORG_VERIFIED",
+      params: { recipientUserIds: ["student-user-a1"], actorUserId: actor.userId, entityId: "l1" },
+    });
   });
 
   it("refuses a draft", async () => {
@@ -123,7 +140,16 @@ describe("WeeklyLogOrgService.verify", () => {
   });
 
   it("refuses a completed attachment", async () => {
-    await expect(build({ attachment: { status: "COMPLETED" } }).service.verify(actor, "a1", 1, 1))
-      .rejects.toThrow();
+    const { service, notifications } = build({ attachment: { status: "COMPLETED" } });
+    await expect(service.verify(actor, "a1", 1, 1)).rejects.toThrow();
+    expect(notifications.events).toHaveLength(0);
+  });
+
+  it("rolls back the audit when the notification write fails", async () => {
+    const { service, events, notifications } = build();
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.verify(actor, "a1", 1, 1)).rejects.toThrow("notification unavailable");
+    expect(events).toHaveLength(0);
+    expect(notifications.events).toHaveLength(0);
   });
 });

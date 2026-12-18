@@ -11,6 +11,7 @@ import type {
 } from "../../src/modules/weekly-log/weekly-log-review.repository";
 import { WeeklyLogReviewService } from "../../src/modules/weekly-log/weekly-log-review.service";
 import { awaitingReviewQuerySchema, reviewBodySchema } from "../../src/modules/weekly-log/weekly-log-review.validation";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const actorOf = (
   userId: string,
@@ -174,28 +175,38 @@ function build(options: { attachments?: AttachmentForReview[]; logs?: WeeklyLogR
       events.push(event);
     },
   };
+  const notifications = createTestNotificationEmitter();
   const runTx: TxRunner = async (fn) => {
     const snapshot = new Map([...repo.logs].map(([k, v]) => [k, clone(v)]));
     const count = events.length;
+    const notificationCount = notifications.events.length;
     try {
       return await fn({} as Tx);
     } catch (error) {
       repo.logs = snapshot;
       events.length = count;
+      notifications.events.length = notificationCount;
       throw error;
     }
   };
   return {
-    service: new WeeklyLogReviewService({ repo, audit, runTx, now: async () => NOW }),
+    service: new WeeklyLogReviewService({
+      repo,
+      audit,
+      runTx,
+      now: async () => NOW,
+      notifications: notifications.emitter,
+    }),
     repo,
     events,
+    notifications,
     failAudit: () => (auditFails = true),
   };
 }
 
 describe("WeeklyLogReviewService.review", () => {
   it("approves a submitted log and audits the version", async () => {
-    const { service, repo, events } = build({ logs: [logOf()] });
+    const { service, repo, events, notifications } = build({ logs: [logOf()] });
     const view = await service.review(uniSupervisor, "att-1", 2, { decision: "REVIEWED" });
     expect(view).toMatchObject({ status: "REVIEWED", revisionComment: null, activities: TEXT });
     expect(repo.logs.get("att-1:2")).toMatchObject({ status: "REVIEWED", reviewedById: uniSupervisor.userId });
@@ -207,21 +218,39 @@ describe("WeeklyLogReviewService.review", () => {
       fromStatus: "SUBMITTED",
       toStatus: "REVIEWED",
     });
+    expect(notifications.events[0]).toMatchObject({
+      key: "WEEKLY_LOG_REVIEWED",
+      params: { recipientUserIds: ["student-user-att-1"], actorUserId: uniSupervisor.userId, entityId: "log-1" },
+    });
   });
 
   it("requests revision with a comment and keeps it out of audit", async () => {
-    const { service, repo, events } = build({ logs: [logOf()] });
+    const { service, repo, events, notifications } = build({ logs: [logOf()] });
     const view = await service.review(uniSupervisor, "att-1", 2, { decision: "NEEDS_REVISION", comment: COMMENT });
     expect(view).toMatchObject({ status: "NEEDS_REVISION", revisionComment: COMMENT });
     expect(repo.logs.get("att-1:2")).toMatchObject({ reviewedById: uniSupervisor.userId, revisionComment: COMMENT });
     expect(events[0]?.action).toBe("WEEKLY_LOG_REVISION_REQUESTED");
     expect(JSON.stringify(events[0]?.metadata)).not.toContain("personally");
+    expect(notifications.events[0]).toMatchObject({
+      key: "WEEKLY_LOG_REVISION_REQUESTED",
+      params: { recipientUserIds: ["student-user-att-1"], actorUserId: uniSupervisor.userId, entityId: "log-1" },
+    });
+  });
+
+  it("rolls back review when the notification write fails", async () => {
+    const { service, repo, notifications } = build({ logs: [logOf()] });
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.review(uniSupervisor, "att-1", 2, { decision: "REVIEWED" })).rejects.toThrow(
+      "notification unavailable",
+    );
+    expect(repo.logs.get("att-1:2")?.status).toBe("SUBMITTED");
   });
 
   it.each(["NEEDS_REVISION", "REVIEWED"] as const)("refuses to review a log that is %s", async (status) => {
-    const { service, repo } = build({ logs: [logOf({ status, reviewedById: uniSupervisor.userId })] });
+    const { service, repo, notifications } = build({ logs: [logOf({ status, reviewedById: uniSupervisor.userId })] });
     await expect(service.review(uniSupervisor, "att-1", 2, { decision: "REVIEWED" })).rejects.toThrow(/Cannot review a log/);
     expect(repo.logs.get("att-1:2")?.status).toBe(status);
+    expect(notifications.events).toHaveLength(0);
   });
 
   it("rejects drafts and refuses closed or unassigned attachments", async () => {

@@ -11,6 +11,7 @@ import type {
 import { IndustryEvaluationService } from "../../src/modules/industry-evaluation/industry-evaluation.service";
 import type { SaveIndustryEvaluationInput } from "../../src/modules/industry-evaluation/industry-evaluation.validation";
 import type { EvaluationCriterionRepository } from "../../src/modules/evaluation-criterion/evaluation-criteria.repository";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const CRITERION_IDS = [
   "10000000-0000-4000-8000-000000000001",
@@ -197,25 +198,35 @@ function build() {
   const runTx: TxRunner = async (fn) => {
     const previous = repo.evaluation ? cloneEvaluation(repo.evaluation) : null;
     const previousEvents = events.length;
+    const notificationCount = notifications.events.length;
     try {
       return await fn({} as Tx);
     } catch (error) {
       repo.evaluation = previous;
       events.length = previousEvents;
+      notifications.events.length = notificationCount;
       throw error;
     }
   };
+  const notifications = createTestNotificationEmitter();
   return {
-    service: new IndustryEvaluationService({ repo, criteria: criteriaRepo, audit, runTx }),
+    service: new IndustryEvaluationService({
+      repo,
+      criteria: criteriaRepo,
+      audit,
+      runTx,
+      notifications: notifications.emitter,
+    }),
     repo,
     events,
+    notifications,
     failAudit: () => (auditFails = true),
   };
 }
 
 describe("IndustryEvaluationService", () => {
   it("saves complete ratings, creates a version, and audits metadata only", async () => {
-    const { service, repo, events } = build();
+    const { service, repo, events, notifications } = build();
     const view = await service.saveForOrganizationSupervisor(orgSupervisor, ATTACHMENT_ID, input);
 
     expect(view).toMatchObject({
@@ -239,6 +250,14 @@ describe("IndustryEvaluationService", () => {
       }),
     ]);
     expect(JSON.stringify(events[0]?.metadata)).not.toContain(PRIVATE_COMMENT);
+    expect(notifications.events[0]).toMatchObject({
+      key: "INDUSTRY_EVALUATION_FIRST_SAVED",
+      params: {
+        recipientUserIds: ["university-user-" + ATTACHMENT_ID],
+        actorUserId: orgSupervisor.userId,
+        entityId: view.id,
+      },
+    });
   });
 
   it("requires exactly one rating for every active industry criterion", async () => {
@@ -266,7 +285,7 @@ describe("IndustryEvaluationService", () => {
   });
 
   it("appends immutable versions when the supervisor edits the evaluation", async () => {
-    const { service } = build();
+    const { service, notifications } = build();
     const first = await service.saveForOrganizationSupervisor(orgSupervisor, ATTACHMENT_ID, input);
     const second = await service.saveForOrganizationSupervisor(orgSupervisor, ATTACHMENT_ID, {
       ratings: input.ratings.map((rating, index) => ({
@@ -279,16 +298,18 @@ describe("IndustryEvaluationService", () => {
     expect((second.versions[0]?.snapshot as Array<{ rating: number }>)[0]?.rating).toBe(90);
     expect((second.versions[1]?.snapshot as Array<{ rating: number }>)[0]?.rating).toBe(50);
     expect(first.versions[0]?.versionNumber).toBe(1);
+    expect(notifications.events).toHaveLength(1);
   });
 
   it("does not create another version or audit event for an identical resave", async () => {
-    const { service, repo, events } = build();
+    const { service, repo, events, notifications } = build();
     const first = await service.saveForOrganizationSupervisor(orgSupervisor, ATTACHMENT_ID, input);
     const resaved = await service.saveForOrganizationSupervisor(orgSupervisor, ATTACHMENT_ID, input);
 
     expect(resaved.versions).toEqual(first.versions);
     expect(repo.evaluation?.versions).toHaveLength(1);
     expect(events).toHaveLength(1);
+    expect(notifications.events).toHaveLength(1);
   });
 
   it("allows eligible statuses and refuses self-evaluation, wrong assignment, and finalized records", async () => {
@@ -315,6 +336,7 @@ describe("IndustryEvaluationService", () => {
     const completed = build();
     completed.repo.attachment = attachmentOf({ status: "COMPLETED" });
     await expect(completed.service.saveForOrganizationSupervisor(orgSupervisor, ATTACHMENT_ID, input)).rejects.toThrow(/cannot be saved/i);
+    expect(completed.notifications.events).toHaveLength(0);
   });
 
   it("rolls the save back when the audit insert fails", async () => {
@@ -323,6 +345,15 @@ describe("IndustryEvaluationService", () => {
     await expect(service.saveForOrganizationSupervisor(orgSupervisor, ATTACHMENT_ID, input)).rejects.toThrow(/audit unavailable/i);
     expect(repo.evaluation).toBeNull();
     expect(events).toHaveLength(0);
+  });
+
+  it("rolls the first industry evaluation save back when notification fails", async () => {
+    const { service, repo, notifications } = build();
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.saveForOrganizationSupervisor(orgSupervisor, ATTACHMENT_ID, input)).rejects.toThrow(
+      "notification unavailable",
+    );
+    expect(repo.evaluation).toBeNull();
   });
 
   it("scopes reads to the assigned supervisor and hides the student subject", async () => {

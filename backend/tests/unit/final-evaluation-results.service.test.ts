@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FinalEvaluationAdminService } from "../../src/modules/final-evaluation/final-evaluation-admin.service";
 import { FinalEvaluationStudentService } from "../../src/modules/final-evaluation/final-evaluation-student.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const actorWith = (role: string, profileIds: object = {}) =>
   ({ userId: "u1", status: "ACTIVE", roles: new Set([role]), profileIds: { organizationSupervisor: [], ...profileIds } }) as any;
@@ -42,7 +43,18 @@ function setupAdmin(options: { attachment?: object | null; current?: object | nu
     listForAttachment: vi.fn(),
   };
   const audit = { record: vi.fn() };
-  return { repo, audit, service: new FinalEvaluationAdminService({ repo: repo as any, audit, runTx }) };
+  const notifications = createTestNotificationEmitter();
+  return {
+    repo,
+    audit,
+    notifications,
+    service: new FinalEvaluationAdminService({
+      repo: repo as any,
+      audit,
+      runTx,
+      notifications: notifications.emitter,
+    }),
+  };
 }
 
 describe("FinalEvaluationStudentService", () => {
@@ -77,7 +89,7 @@ describe("FinalEvaluationAdminService.reopen", () => {
   });
 
   it("supersedes, creates a draft, links them, reopens a COMPLETED attachment and audits", async () => {
-    const { repo, audit, service } = setupAdmin();
+    const { repo, audit, service, notifications } = setupAdmin();
     const result = await service.reopen(admin, "a1", reason);
     expect(result).toMatchObject({ status: "COMPLETION_PENDING", supersededId: "f1", newEvaluationId: "f2" });
     expect(repo.linkSuperseded).toHaveBeenCalledWith({}, { oldId: "f1", newId: "f2" });
@@ -86,6 +98,20 @@ describe("FinalEvaluationAdminService.reopen", () => {
       { id: "a1", fromStatus: "COMPLETED", toStatus: "COMPLETION_PENDING" },
     );
     expect(audit.record.mock.calls[0]![1].action).toBe("FINAL_EVALUATION_REOPENED");
+    expect(notifications.events[0]).toMatchObject({
+      key: "FINAL_EVALUATION_REOPENED",
+      params: {
+        recipientUserIds: ["student-user-a1", "university-user-a1"],
+        actorUserId: admin.userId,
+        entityId: "f2",
+      },
+    });
+  });
+
+  it("rejects reopening when its notification write fails", async () => {
+    const { service, notifications } = setupAdmin();
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.reopen(admin, "a1", reason)).rejects.toThrow("notification unavailable");
   });
 
   it("keeps an ENDED_EARLY attachment ENDED_EARLY", async () => {
@@ -98,9 +124,10 @@ describe("FinalEvaluationAdminService.reopen", () => {
   });
 
   it("refuses when the current evaluation is only a draft", async () => {
-    const { repo, service } = setupAdmin({ current: { status: "DRAFT" } });
+    const { repo, service, notifications } = setupAdmin({ current: { status: "DRAFT" } });
     await expect(service.reopen(admin, "a1", reason)).rejects.toThrow(/finalized/i);
     expect(repo.supersede).not.toHaveBeenCalled();
+    expect(notifications.events).toHaveLength(0);
   });
 
   it("refuses while the attachment is not completed or ended early", async () => {

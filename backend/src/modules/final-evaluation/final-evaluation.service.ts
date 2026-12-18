@@ -10,12 +10,14 @@ import type {
   FinalEvaluationRepository,
 } from "./final-evaluation.repository";
 import type { FinalizeFinalEvaluationInput, SaveFinalDraftInput } from "./final-evaluation.validation";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface FinalEvaluationServiceDeps {
   repo: FinalEvaluationRepository;
   criteria: Pick<EvaluationCriterionRepository, "lockType" | "findActiveByType">;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
+  notifications: NotificationEmitter;
 }
 
 const WRITABLE_STATUSES: readonly AttachmentStatus[] = ["COMPLETION_PENDING", "ENDED_EARLY"];
@@ -125,7 +127,7 @@ export class FinalEvaluationService {
     input: FinalizeFinalEvaluationInput,
   ): Promise<FinalEvaluationView> {
     const profileId = this.profileIdOf(actor);
-    const { repo, criteria, audit, runTx } = this.deps;
+    const { repo, criteria, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const attachment = await repo.lockAttachment(tx, attachmentId);
       this.requireAssigned(actor, profileId, attachment);
@@ -174,6 +176,12 @@ export class FinalEvaluationService {
           metadata: { fromStatus, toStatus: "COMPLETED", outcome: input.outcome },
         });
       }
+      const parties = await notifications.attachmentParties(tx, attachmentId);
+      await notifications.emit(tx, "FINAL_EVALUATION_FINALIZED", {
+        recipientUserIds: parties ? [parties.studentUserId] : [],
+        actorUserId: actor.userId,
+        entityId: current.id,
+      });
 
       const saved = await repo.findCurrent(tx, attachmentId);
       if (!saved) throw new Error("Final evaluation disappeared after it was finalized.");

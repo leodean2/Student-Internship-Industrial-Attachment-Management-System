@@ -78,6 +78,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         repo,
         audit,
         runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
+        notifications: createTestNotificationEmitter().emitter,
       });
     }
 

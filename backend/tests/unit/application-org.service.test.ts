@@ -304,18 +304,6 @@ describe("ApplicationOrgService.accept", () => {
           entityId: "attachment-1",
         },
       },
-      {
-        key: "ATTACHMENT_CONFIRMED",
-        params: {
-          recipientUserIds: [
-            "student-user-attachment-1",
-            "organization-user-attachment-1",
-            "university-user-attachment-1",
-          ],
-          actorUserId: sup1.userId,
-          entityId: "attachment-1",
-        },
-      },
     ]);
     const order = (call: string) => repo.calls.indexOf(call);
     expect(order("lock:app-1")).toBeLessThan(order("orgLock:org-1"));

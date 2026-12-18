@@ -11,10 +11,13 @@ export interface EmittedNotification {
 export function createTestNotificationEmitter(): {
   emitter: NotificationEmitter;
   events: EmittedNotification[];
+  failEmit(error: Error | null): void;
 } {
   const events: EmittedNotification[] = [];
+  let emitError: Error | null = null;
   const emitter: NotificationEmitter = {
     emit: async (_tx: Tx, key, params) => {
+      if (emitError) throw emitError;
       events.push({ key, params });
       return params.recipientUserIds.length;
     },
@@ -25,6 +28,13 @@ export function createTestNotificationEmitter(): {
       organizationSupervisorUserId: `organization-user-${attachmentId}`,
     }),
     organizationSupervisorUserIds: async () => ["organization-supervisor-user"],
+    adminUserIds: async () => ["admin-user-1", "admin-user-2"],
   };
-  return { emitter, events };
+  return {
+    emitter,
+    events,
+    failEmit: (error) => {
+      emitError = error;
+    },
+  };
 }

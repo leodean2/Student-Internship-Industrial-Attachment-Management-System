@@ -5,11 +5,13 @@ import type { TxRunner } from "../../infrastructure/transaction";
 import { Errors } from "../../shared/errors";
 import type { AcknowledgeVisitInput, CreateVisitInput } from "./supervision-visit.validation";
 import type { AttachmentForVisit, SupervisionVisitRepository } from "./supervision-visit.repository";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface SupervisionVisitServiceDeps {
   repo: SupervisionVisitRepository;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
+  notifications: NotificationEmitter;
 }
 
 const CREATABLE_ATTACHMENT_STATUSES: readonly AttachmentStatus[] = ["ACTIVE", "COMPLETION_PENDING"];
@@ -42,7 +44,7 @@ export class SupervisionVisitService {
     input: CreateVisitInput,
   ): Promise<SupervisionVisitView> {
     const profileId = this.universitySupervisorProfileId(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const attachment = await repo.lockAttachmentForShare(tx, attachmentId);
       this.requireAssignedAttachment(attachment, profileId);
@@ -61,6 +63,12 @@ export class SupervisionVisitService {
         targetType: "SupervisionVisit",
         targetId: visit.id,
         metadata: { attachmentId },
+      });
+      const studentUserId = await notifications.studentUserId(tx, attachment.studentId);
+      await notifications.emit(tx, "SUPERVISION_VISIT_CREATED", {
+        recipientUserIds: studentUserId ? [studentUserId] : [],
+        actorUserId: actor.userId,
+        entityId: visit.id,
       });
       return toSupervisionVisitView(visit);
     });
@@ -91,7 +99,7 @@ export class SupervisionVisitService {
     input: AcknowledgeVisitInput,
   ): Promise<SupervisionVisitView> {
     const studentId = this.studentProfileId(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const visit = await repo.lockVisit(tx, visitId);
       if (!visit || visit.attachment.studentId !== studentId) throw Errors.notFound(VISIT_NOT_FOUND);
@@ -107,6 +115,11 @@ export class SupervisionVisitService {
         targetType: "SupervisionVisit",
         targetId: visitId,
         metadata: { attachmentId: visit.attachmentId },
+      });
+      await notifications.emit(tx, "SUPERVISION_VISIT_ACKNOWLEDGED", {
+        recipientUserIds: [visit.universitySupervisorId],
+        actorUserId: actor.userId,
+        entityId: visitId,
       });
       return toSupervisionVisitView(record);
     });

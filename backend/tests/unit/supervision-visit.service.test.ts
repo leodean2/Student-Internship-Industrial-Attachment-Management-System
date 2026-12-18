@@ -17,6 +17,7 @@ import {
   acknowledgeVisitBodySchema,
   createVisitBodySchema,
 } from "../../src/modules/supervision-visit/supervision-visit.validation";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const NOW = new Date("2026-12-10T09:00:00.000Z");
 const supervisor: ActorContext = {
@@ -129,21 +130,25 @@ function build() {
       events.push(event);
     },
   };
+  const notifications = createTestNotificationEmitter();
   const runTx: TxRunner = async (fn) => {
     const visits = new Map(repo.visits);
     const eventCount = events.length;
+    const notificationCount = notifications.events.length;
     try {
       return await fn({} as Tx);
     } catch (error) {
       repo.visits = visits;
       events.length = eventCount;
+      notifications.events.length = notificationCount;
       throw error;
     }
   };
   return {
     repo,
     events,
-    service: new SupervisionVisitService({ repo, audit, runTx }),
+    notifications,
+    service: new SupervisionVisitService({ repo, audit, runTx, notifications: notifications.emitter }),
     failAudit: () => (auditFails = true),
   };
 }
@@ -165,7 +170,7 @@ describe("supervision visit validation", () => {
 
 describe("SupervisionVisitService", () => {
   it("creates and lists visits only for the assigned supervisor and student", async () => {
-    const { service, repo, events } = build();
+    const { service, repo, events, notifications } = build();
     const created = await service.create(supervisor, "attachment-1", visitInput);
     expect(created).toMatchObject({ attachmentId: "attachment-1", visitType: "On-site" });
     await expect(service.listForSupervisor(otherSupervisor, "attachment-1")).rejects.toMatchObject({ status: 404 });
@@ -176,17 +181,26 @@ describe("SupervisionVisitService", () => {
     await expect(service.listForStudent(admin, "attachment-1")).rejects.toMatchObject({ status: 404 });
     expect(JSON.stringify(events[0]?.metadata)).not.toContain("progress");
     expect(repo.visits.size).toBe(1);
+    expect(notifications.events[0]).toMatchObject({
+      key: "SUPERVISION_VISIT_CREATED",
+      params: {
+        recipientUserIds: ["user-student-profile"],
+        actorUserId: supervisor.userId,
+        entityId: created.id,
+      },
+    });
   });
 
   it("refuses visits for attachments outside the createable statuses", async () => {
-    const { service, repo } = build();
+    const { service, repo, notifications } = build();
     repo.attachments.set("attachment-1", attachment({ status: "COMPLETED" }));
     await expect(service.create(supervisor, "attachment-1", visitInput)).rejects.toMatchObject({ status: 409 });
     expect(repo.visits.size).toBe(0);
+    expect(notifications.events).toHaveLength(0);
   });
 
   it("acknowledges once and audits identifiers without the comment", async () => {
-    const { service, repo, events } = build();
+    const { service, repo, events, notifications } = build();
     repo.visits.set("visit-1", visit());
     const result = await service.acknowledge(student, "visit-1", acknowledgeVisitBodySchema.parse({ comment: "Accurate." }));
     expect(result).toMatchObject({ studentAcknowledgedAt: NOW, studentComment: "Accurate." });
@@ -194,6 +208,15 @@ describe("SupervisionVisitService", () => {
     await expect(service.acknowledge(admin, "visit-1", { comment: null })).rejects.toMatchObject({ status: 404 });
     expect(events).toHaveLength(1);
     expect(JSON.stringify(events[0]?.metadata)).not.toContain("Accurate");
+    expect(notifications.events[0]).toMatchObject({
+      key: "SUPERVISION_VISIT_ACKNOWLEDGED",
+      params: {
+        recipientUserIds: [supervisor.userId],
+        actorUserId: student.userId,
+        entityId: "visit-1",
+      },
+    });
+    expect(notifications.events).toHaveLength(1);
   });
 
   it("rolls back acknowledgement when its audit write fails", async () => {
@@ -205,6 +228,23 @@ describe("SupervisionVisitService", () => {
     ).rejects.toThrow("audit unavailable");
     expect(repo.visits.get("visit-1")?.studentAcknowledgedAt).toBeNull();
     expect(events).toHaveLength(0);
+  });
+
+  it("rolls back visit creation when its notification write fails", async () => {
+    const { service, repo, notifications } = build();
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.create(supervisor, "attachment-1", visitInput)).rejects.toThrow("notification unavailable");
+    expect(repo.visits.size).toBe(0);
+  });
+
+  it("rolls back acknowledgement when its notification write fails", async () => {
+    const { service, repo, notifications } = build();
+    repo.visits.set("visit-1", visit());
+    notifications.failEmit(new Error("notification unavailable"));
+    await expect(service.acknowledge(student, "visit-1", { comment: null })).rejects.toThrow(
+      "notification unavailable",
+    );
+    expect(repo.visits.get("visit-1")?.studentAcknowledgedAt).toBeNull();
   });
 });
 

@@ -6,11 +6,13 @@ import { periodWindow, type PeriodWindow } from "./weekly-log.periods";
 import type { WeeklyLogRecord } from "./weekly-log.repository";
 import { REVIEWABLE_ATTACHMENT_STATUSES } from "./weekly-log-review.repository";
 import type { AttachmentForOrg, WeeklyLogOrgRepository } from "./weekly-log-org.repository";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface WeeklyLogOrgServiceDeps {
   repo: WeeklyLogOrgRepository;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
+  notifications: NotificationEmitter;
 }
 
 export function toOrgLogView(log: WeeklyLogRecord, window: PeriodWindow, attachment: AttachmentForOrg) {
@@ -68,7 +70,7 @@ export class WeeklyLogOrgService {
     versionNumber: number,
   ): Promise<OrgLogView> {
     const profileIds = this.profileIdsOf(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const attachment = await this.assigned(tx, profileIds, attachmentId, true);
       if (!REVIEWABLE_ATTACHMENT_STATUSES.includes(attachment.status)) {
@@ -93,6 +95,12 @@ export class WeeklyLogOrgService {
         targetType: "WeeklyLog",
         targetId: log.id,
         metadata: { attachmentId, periodNumber, versionNumber },
+      });
+      const parties = await notifications.attachmentParties(tx, attachmentId);
+      await notifications.emit(tx, "WEEKLY_LOG_ORG_VERIFIED", {
+        recipientUserIds: parties ? [parties.studentUserId] : [],
+        actorUserId: actor.userId,
+        entityId: log.id,
       });
       const fresh = await repo.findLog(tx, attachmentId, periodNumber);
       if (!fresh) throw Errors.notFound(LOG_NOT_FOUND);
