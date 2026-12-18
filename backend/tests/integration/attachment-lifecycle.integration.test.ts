@@ -12,6 +12,7 @@ import {
 } from "../../src/modules/attachment-lifecycle/lifecycle.repository";
 import { AttachmentLifecycleService } from "../../src/modules/attachment-lifecycle/lifecycle.service";
 import { SYSTEM_USER_ID } from "../../src/shared/system-user";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const enabled = process.env.RUN_ATTACHMENT_LIFECYCLE_INTEGRATION === "true";
@@ -53,6 +54,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         audit,
         runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
         logger,
+        notifications: createTestNotificationEmitter().emitter,
       });
     }
 

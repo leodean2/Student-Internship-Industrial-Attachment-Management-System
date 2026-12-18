@@ -53,6 +53,9 @@ import { PrismaFinalEvaluationRepository } from "./modules/final-evaluation/fina
 import { PrismaFinalEvaluationResultsRepository } from "./modules/final-evaluation/final-evaluation-results.repository";
 import { FinalEvaluationStudentService } from "./modules/final-evaluation/final-evaluation-student.service";
 import { FinalEvaluationAdminService } from "./modules/final-evaluation/final-evaluation-admin.service";
+import { PrismaNotificationRepository } from "./modules/notification/notification.repository";
+import { NotificationService } from "./modules/notification/notification.service";
+import { NotificationInboxService } from "./modules/notification/notification-inbox.service";
 import { ReportingScheduleService } from "./modules/reporting-schedule/reporting-schedule.service";
 import { PrismaReportingScheduleRepository } from "./modules/reporting-schedule/reporting-schedule.repository";
 import { TerminationReasonService } from "./modules/termination-reason/termination-reason.service";
@@ -173,6 +176,9 @@ const organizations = new OrganizationService({
   runTx: prismaTxRunner(prisma),
 });
 
+const notificationRepo = new PrismaNotificationRepository();
+const notifications = new NotificationService({ repo: notificationRepo });
+
 const applications = new ApplicationService({
   repo: new PrismaApplicationRepository(),
   audit: new PrismaAuditRepository(),
@@ -185,12 +191,14 @@ const applicationAdmin = new ApplicationAdminService({
   audit: new PrismaAuditRepository(),
   runTx: prismaTxRunner(prisma),
   clearance: new PrismaReapplicationClearanceGate(),
+  notifications,
 });
 
 const applicationOrg = new ApplicationOrgService({
   repo: new PrismaApplicationOrgRepository(),
   audit: new PrismaAuditRepository(),
   runTx: prismaTxRunner(prisma),
+  notifications,
 });
 
 const evaluationCriterionRepository = new PrismaEvaluationCriterionRepository();
@@ -228,6 +236,11 @@ const finalEvaluationAdmin = new FinalEvaluationAdminService({
   runTx: runAttachmentTx,
 });
 
+const notificationInbox = new NotificationInboxService({
+  repo: notificationRepo,
+  runTx: runAttachmentTx,
+});
+
 const reportingSchedule = new ReportingScheduleService({
   repo: new PrismaReportingScheduleRepository(),
   audit: new PrismaAuditRepository(),
@@ -250,6 +263,7 @@ const attachments = new AttachmentService({
   repo: new PrismaAttachmentRepository(),
   audit: new PrismaAuditRepository(),
   runTx: prismaTxRunner(prisma),
+  notifications,
 });
 
 const terminations = new TerminationService({
@@ -311,6 +325,7 @@ const app = createApp({
   finalEvaluations,
   finalEvaluationStudent,
   finalEvaluationAdmin,
+  notificationInbox,
   reportingSchedule,
   terminationReasons,
   documentTypes,

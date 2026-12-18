@@ -11,6 +11,7 @@ import type {
   SupervisorScope,
 } from "../../src/modules/application/application-org.repository";
 import { ApplicationOrgService } from "../../src/modules/application/application-org.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 import {
   acceptBodySchema,
   declineBodySchema,
@@ -170,19 +171,29 @@ function build(initial: OrgApplicationRecord[] = []) {
     const apps = new Map([...repo.apps].map(([key, value]) => [key, { ...value }]));
     const attachments = [...repo.attachments];
     const count = events.length;
+    const notificationCount = notifications.events.length;
     try {
       return await fn({} as Tx);
     } catch (error) {
       repo.apps = apps;
       repo.attachments = attachments;
       events.length = count;
+      notifications.events.length = notificationCount;
       throw error;
     }
   };
+  const notifications = createTestNotificationEmitter();
   return {
-    service: new ApplicationOrgService({ repo, audit, runTx, now: async () => NOW }),
+    service: new ApplicationOrgService({
+      repo,
+      audit,
+      runTx,
+      now: async () => NOW,
+      notifications: notifications.emitter,
+    }),
     repo,
     events,
+    notifications: notifications.events,
     failAudit: () => (auditFails = true),
   };
 }
@@ -197,7 +208,23 @@ describe("ApplicationOrgService.claim", () => {
       action: "APPLICATION_CLAIMED",
       metadata: { fromStatus: "APPROVED", toStatus: "CLAIMED", organizationId: "org-1" },
     });
+
     expect(repo.calls.indexOf("lock:app-1")).toBeLessThan(repo.calls.indexOf("orgLock:org-1"));
+  });
+
+  it("notifies the student when an application is claimed", async () => {
+    const { service, notifications } = build([record()]);
+    await service.claim(sup1, "app-1");
+    expect(notifications).toEqual([
+      {
+        key: "APPLICATION_CLAIMED",
+        params: {
+          recipientUserIds: ["user-student-profile-1"],
+          actorUserId: sup1.userId,
+          entityId: "app-1",
+        },
+      },
+    ]);
   });
 
   it("hides an application a colleague has claimed", async () => {
@@ -251,7 +278,7 @@ describe("ApplicationOrgService.claim", () => {
 
 describe("ApplicationOrgService.accept", () => {
   it("creates the CONFIRMED attachment and accepts the application atomically, auditing both", async () => {
-    const { service, repo, events } = build([claimedBy("sup-1")]);
+    const { service, repo, events, notifications } = build([claimedBy("sup-1")]);
     const view = await service.accept(sup1, "app-1", ACCEPT);
     expect(repo.attachments).toEqual([
       expect.objectContaining({
@@ -268,6 +295,28 @@ describe("ApplicationOrgService.accept", () => {
     expect(view).toMatchObject({ status: "ACCEPTED", attachmentId: repo.attachments[0]?.id });
     expect(events.map((event) => event.action)).toEqual(["APPLICATION_ACCEPTED", "ATTACHMENT_CREATED"]);
     expect(events[1]).toMatchObject({ targetType: "Attachment", metadata: { status: "CONFIRMED", applicationId: "app-1" } });
+    expect(notifications).toEqual([
+      {
+        key: "APPLICATION_ACCEPTED",
+        params: {
+          recipientUserIds: ["student-user-attachment-1"],
+          actorUserId: sup1.userId,
+          entityId: "attachment-1",
+        },
+      },
+      {
+        key: "ATTACHMENT_CONFIRMED",
+        params: {
+          recipientUserIds: [
+            "student-user-attachment-1",
+            "organization-user-attachment-1",
+            "university-user-attachment-1",
+          ],
+          actorUserId: sup1.userId,
+          entityId: "attachment-1",
+        },
+      },
+    ]);
     const order = (call: string) => repo.calls.indexOf(call);
     expect(order("lock:app-1")).toBeLessThan(order("orgLock:org-1"));
     expect(order("orgLock:org-1")).toBeLessThan(order("attachment"));
@@ -391,7 +440,7 @@ describe("ApplicationOrgService.accept", () => {
 
 describe("ApplicationOrgService.decline", () => {
   it("declines with the reason on the row and the time recorded, and keeps the reason out of the audit", async () => {
-    const { service, repo, events } = build([claimedBy("sup-1")]);
+    const { service, repo, events, notifications } = build([claimedBy("sup-1")]);
     const view = await service.decline(sup1, "app-1", { reason: "No capacity in this intake period" });
     expect(view).toMatchObject({ status: "DECLINED", declinedAt: NOW, declineReason: "No capacity in this intake period" });
     expect(repo.apps.get("app-1")?.status).toBe("DECLINED");
@@ -400,6 +449,10 @@ describe("ApplicationOrgService.decline", () => {
       metadata: { fromStatus: "CLAIMED", toStatus: "DECLINED", organizationId: "org-1" },
     });
     expect(JSON.stringify(events[0]?.metadata)).not.toContain("capacity");
+    expect(notifications[0]).toMatchObject({
+      key: "APPLICATION_DECLINED",
+      params: { recipientUserIds: ["user-student-profile-1"], actorUserId: sup1.userId, entityId: "app-1" },
+    });
   });
 
   it("works while the organization is suspended and never consults it", async () => {

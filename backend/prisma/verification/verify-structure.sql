@@ -18,12 +18,12 @@
 --    5  application lifecycle integrity (20261116090000)
 --   44  through Phase 7
 --    2  ck_weekly_log_reviewer_required, ck_weekly_log_submitted_content  (20261127100000)
---   46  total
+--   49  total after Phase 10 + notification pair CHECK
 WITH checks(label, expected, actual) AS (VALUES
  ('1. base tables',                         35, (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name NOT LIKE '\_%' AND table_name <> '_prisma_migrations')),
  ('5. ordinary unique indexes (non-pk)',    30, (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexdef LIKE 'CREATE UNIQUE%' AND indexdef NOT LIKE '%WHERE%' AND indexname NOT LIKE '%pkey')),
- ('6. partial unique indexes',               5, (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexdef LIKE '%WHERE%')),
- ('7. CHECK constraints',                   46, (SELECT count(*) FROM pg_constraint WHERE contype='c' AND connamespace='public'::regnamespace)),
+ ('6. partial unique indexes',               6, (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexdef LIKE 'CREATE UNIQUE%' AND indexdef LIKE '%WHERE%')),
+ ('7. CHECK constraints',                   49, (SELECT count(*) FROM pg_constraint WHERE contype='c' AND connamespace='public'::regnamespace)),
  ('7. weekly reviewer required check',       1, (SELECT count(*) FROM pg_constraint WHERE contype='c' AND conrelid='weekly_logs'::regclass AND conname='ck_weekly_log_reviewer_required')),
  ('7. weekly submitted content check',       1, (SELECT count(*) FROM pg_constraint WHERE contype='c' AND conrelid='weekly_logs'::regclass AND conname='ck_weekly_log_submitted_content')),
  ('7. organization approval metadata check',  1, (SELECT count(*) FROM pg_constraint WHERE contype='c' AND conrelid='organizations'::regclass AND conname='organizations_approval_metadata_check')),

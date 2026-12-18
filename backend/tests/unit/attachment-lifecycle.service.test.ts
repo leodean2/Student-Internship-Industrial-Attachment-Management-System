@@ -9,6 +9,7 @@ import type {
   LifecycleRunStatus,
 } from "../../src/modules/attachment-lifecycle/lifecycle.repository";
 import { AttachmentLifecycleService } from "../../src/modules/attachment-lifecycle/lifecycle.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 type Status = "CONFIRMED" | "ACTIVE" | "COMPLETION_PENDING" | "COMPLETED" | "ENDED_EARLY";
 interface FakeAttachment {
@@ -124,21 +125,31 @@ function build(initial: Record<string, FakeAttachment> = {}, options: { batchSiz
   const runTx: TxRunner = async (fn) => {
     const attachments = new Map([...repo.attachments].map(([key, value]) => [key, { ...value }]));
     const count = events.length;
+    const notificationCount = notifications.events.length;
     try {
       return await fn({} as Tx);
     } catch (error) {
       repo.attachments = attachments;
       events.length = count;
+      notifications.events.length = notificationCount;
       throw error;
     }
   };
-  const service = new AttachmentLifecycleService({ repo, audit, runTx, logger, batchSize: options.batchSize });
-  return { service, repo, events, logs, failAuditFor };
+  const notifications = createTestNotificationEmitter();
+  const service = new AttachmentLifecycleService({
+    repo,
+    audit,
+    runTx,
+    logger,
+    notifications: notifications.emitter,
+    batchSize: options.batchSize,
+  });
+  return { service, repo, events, logs, notifications: notifications.events, failAuditFor };
 }
 
 describe("AttachmentLifecycleService.run: activation", () => {
   it("activates an eligible attachment and audits it as the SYSTEM user", async () => {
-    const { service, repo, events } = build({ a1: attachment() });
+    const { service, repo, events, notifications } = build({ a1: attachment() });
     const result = await service.run();
     expect(repo.attachments.get("a1")?.status).toBe("ACTIVE");
     expect(result).toMatchObject({ activated: 1, completionPending: 0, failed: 0, status: "SUCCESS" });
@@ -151,6 +162,14 @@ describe("AttachmentLifecycleService.run: activation", () => {
         metadata: { fromStatus: "CONFIRMED", toStatus: "ACTIVE" },
       }),
     ]);
+    expect(notifications[0]).toMatchObject({
+      key: "ATTACHMENT_ACTIVATED",
+      params: {
+        recipientUserIds: ["student-user-a1", "organization-user-a1", "university-user-a1"],
+        actorUserId: SYSTEM_USER_ID,
+        entityId: "a1",
+      },
+    });
   });
 
   it("uses the database date: start today activates, start tomorrow does not", async () => {
@@ -197,7 +216,9 @@ describe("AttachmentLifecycleService.run: activation", () => {
 
 describe("AttachmentLifecycleService.run: completion", () => {
   it("moves an ACTIVE attachment past its end date to COMPLETION_PENDING and audits it", async () => {
-    const { service, repo, events } = build({ a1: attachment({ status: "ACTIVE", endDate: "2026-11-18" }) });
+    const { service, repo, events, notifications } = build({
+      a1: attachment({ status: "ACTIVE", endDate: "2026-11-18" }),
+    });
     const result = await service.run();
     expect(repo.attachments.get("a1")?.status).toBe("COMPLETION_PENDING");
     expect(result).toMatchObject({ completionPending: 1, activated: 0, status: "SUCCESS" });
@@ -206,6 +227,7 @@ describe("AttachmentLifecycleService.run: completion", () => {
       action: "ATTACHMENT_COMPLETION_PENDING",
       metadata: { fromStatus: "ACTIVE", toStatus: "COMPLETION_PENDING" },
     });
+    expect(notifications[0]?.key).toBe("ATTACHMENT_COMPLETION_PENDING");
   });
 
   it("uses endDate < today: ending today stays ACTIVE, ending yesterday completes", async () => {

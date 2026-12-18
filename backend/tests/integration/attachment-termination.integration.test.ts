@@ -19,6 +19,7 @@ import {
   type AttachmentLifecycleRepository,
 } from "../../src/modules/attachment-lifecycle/lifecycle.repository";
 import { AttachmentLifecycleService } from "../../src/modules/attachment-lifecycle/lifecycle.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 import { AttachmentService } from "../../src/modules/attachment/attachment.service";
 import { PrismaAttachmentRepository } from "../../src/modules/attachment/attachment.repository";
 import { PrismaReapplicationClearanceGate } from "../../src/modules/attachment-termination/termination.clearance";
@@ -98,6 +99,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         audit: new PrismaAuditRepository(),
         runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
         logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+        notifications: createTestNotificationEmitter().emitter,
       });
     }
 
@@ -483,6 +485,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         repo: new PrismaAttachmentRepository(),
         audit: new PrismaAuditRepository(),
         runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
+        notifications: createTestNotificationEmitter().emitter,
       }).assignUniversitySupervisor(admin, fixture.id, { universitySupervisorId: replacement.profileId });
       await waitForLockWait();
       releaseLock();
@@ -502,6 +505,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         audit: new PrismaAuditRepository(),
         runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
         clearance: new PrismaReapplicationClearanceGate(),
+        notifications: createTestNotificationEmitter().emitter,
       }).cancel(admin, fixture.applicationId, { reason: "The placement should be withdrawn" });
       const termination = makeTerminationService().terminate(fixture.student.actor, {
         attachmentId: fixture.id,
@@ -605,6 +609,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         repo: new PrismaApplicationAdminRepository(),
         audit: new PrismaAuditRepository(),
         runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
+        notifications: createTestNotificationEmitter().emitter,
         clearance: gate,
       });
 
@@ -705,6 +710,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         repo: new PrismaApplicationOrgRepository(),
         audit: new PrismaAuditRepository(),
         runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
+        notifications: createTestNotificationEmitter().emitter,
       });
       const clock = await databaseClock();
       const firstApplicationId = await createClaimedApplication("replace-chain-first", studentFixture.student.studentId);
@@ -817,6 +823,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
           },
         },
         runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
+        notifications: createTestNotificationEmitter().emitter,
       });
       await expect(orgApplications.accept(
         actor(organizationSupervisorUserId, "ORGANIZATION_SUPERVISOR", {
@@ -867,6 +874,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         repo: new PrismaAttachmentRepository(),
         audit: new PrismaAuditRepository(),
         runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
+        notifications: createTestNotificationEmitter().emitter,
       });
       const view = await attachmentRead.getMine(studentFixture.student.actor, newAttachmentId);
       expect(view.previousAttachmentId).toBe(studentFixture.id);

@@ -31,6 +31,7 @@ import { PrismaOutboxRepository } from "../../src/modules/email-outbox/outbox.re
 import { PrismaReapplicationClearanceGate } from "../../src/modules/attachment-termination/termination.clearance";
 import { errorHandler } from "../../src/shared/http/error-handler";
 import { addMonthsUtc, utcDay } from "../../src/modules/application/application-org.dates";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const enabled = process.env.RUN_APPLICATION_LIFECYCLE_INTEGRATION === "true";
@@ -407,6 +408,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         repo,
         audit,
         runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        notifications: createTestNotificationEmitter().emitter,
         clearance: new PrismaReapplicationClearanceGate(),
       });
     }
@@ -419,6 +421,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         repo,
         audit,
         runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        notifications: createTestNotificationEmitter().emitter,
       });
     }
 

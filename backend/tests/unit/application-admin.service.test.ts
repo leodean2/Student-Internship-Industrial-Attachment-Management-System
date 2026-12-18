@@ -9,6 +9,7 @@ import type {
   ApplicationAdminRepository,
 } from "../../src/modules/application/application-admin.repository";
 import { ApplicationAdminService } from "../../src/modules/application/application-admin.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 import {
   adminCancelBodySchema,
   adminCreateBodySchema,
@@ -164,20 +165,24 @@ function build(initial: AdminApplicationRecord[] = []) {
   const runTx: TxRunner = async (fn) => {
     const snapshot = new Map([...repo.apps].map(([key, value]) => [key, { ...value }]));
     const count = events.length;
+    const notificationCount = notifications.events.length;
     try {
       return await fn({} as Tx);
     } catch (error) {
       repo.apps = snapshot;
       events.length = count;
+      notifications.events.length = notificationCount;
       throw error;
     }
   };
   let uncleared = false;
   const clearance = { hasUnclearedTermination: async () => uncleared };
+  const notifications = createTestNotificationEmitter();
   return {
-    service: new ApplicationAdminService({ repo, audit, runTx, clearance }),
+    service: new ApplicationAdminService({ repo, audit, runTx, clearance, notifications: notifications.emitter }),
     repo,
     events,
+    notifications: notifications.events,
     failAudit: () => (auditFails = true),
     setUncleared: (value: boolean) => (uncleared = value),
   };
@@ -202,6 +207,21 @@ describe("ApplicationAdminService.create", () => {
     const order = (call: string) => repo.calls.indexOf(call);
     expect(order("studentLock:student-profile-1")).toBeLessThan(order("orgLock:org-1"));
     expect(order("orgLock:org-1")).toBeLessThan(order("insert"));
+  });
+
+  it("notifies the student after creating the application in the transaction", async () => {
+    const { service, notifications } = build();
+    const created = await service.create(admin, createInput);
+    expect(notifications).toEqual([
+      {
+        key: "APPLICATION_ADMIN_CREATED",
+        params: {
+          recipientUserIds: ["user-student-profile-1"],
+          actorUserId: admin.userId,
+          entityId: created.id,
+        },
+      },
+    ]);
   });
 
   it("refuses an unknown student", async () => {
@@ -275,13 +295,21 @@ describe("ApplicationAdminService.create", () => {
 
 describe("ApplicationAdminService.approve", () => {
   it("approves an UNDER_REVIEW application, recording the reviewer, and audits it", async () => {
-    const { service, repo, events } = build([record()]);
+    const { service, repo, events, notifications } = build([record()]);
     const view = await service.approve(admin, "app-1");
     expect(view).toMatchObject({ status: "APPROVED", reviewedById: admin.userId, reviewedAt: NOW });
     expect(repo.apps.get("app-1")).toMatchObject({ status: "APPROVED", reviewedById: admin.userId });
     expect(events[0]).toMatchObject({
       action: "APPLICATION_APPROVED",
       metadata: { fromStatus: "UNDER_REVIEW", toStatus: "APPROVED" },
+    });
+    expect(notifications[0]).toMatchObject({
+      key: "APPLICATION_APPROVED",
+      params: {
+        recipientUserIds: ["organization-supervisor-user"],
+        actorUserId: admin.userId,
+        entityId: "app-1",
+      },
     });
   });
 
@@ -325,7 +353,7 @@ describe("ApplicationAdminService.approve", () => {
 
 describe("ApplicationAdminService.reject", () => {
   it("rejects with a reason on the row, the reviewer recorded, and no reason text in the audit", async () => {
-    const { service, repo, events } = build([record()]);
+    const { service, repo, events, notifications } = build([record()]);
     const view = await service.reject(admin, "app-1", { reason: "Placement is outside programme scope" });
     expect(view).toMatchObject({
       status: "REJECTED",
@@ -338,6 +366,10 @@ describe("ApplicationAdminService.reject", () => {
       metadata: { fromStatus: "UNDER_REVIEW", toStatus: "REJECTED" },
     });
     expect(JSON.stringify(events[0]?.metadata)).not.toContain("outside programme scope");
+    expect(notifications[0]).toMatchObject({
+      key: "APPLICATION_REJECTED",
+      params: { recipientUserIds: ["user-student-profile-1"], actorUserId: admin.userId, entityId: "app-1" },
+    });
   });
 
   it.each(["APPROVED", "DRAFT", "CLAIMED", "CANCELLED"] as const)(
@@ -354,7 +386,7 @@ describe("ApplicationAdminService.reject", () => {
 
 describe("ApplicationAdminService.cancel", () => {
   it.each(UNRESOLVED)("cancels an application that is %s, recording who, when and why", async (status) => {
-    const { service, repo, events } = build([record({ status })]);
+    const { service, repo, events, notifications } = build([record({ status })]);
     const view = await service.cancel(admin, "app-1", { reason: "Withdrawn by the department" });
     expect(view).toMatchObject({
       status: "CANCELLED",
@@ -368,6 +400,10 @@ describe("ApplicationAdminService.cancel", () => {
       metadata: { fromStatus: status, toStatus: "CANCELLED", cancelledBy: "ADMIN" },
     });
     expect(JSON.stringify(events[0]?.metadata)).not.toContain("department");
+    expect(notifications[0]).toMatchObject({
+      key: "APPLICATION_ADMIN_CANCELLED",
+      params: { recipientUserIds: ["user-student-profile-1"], actorUserId: admin.userId, entityId: "app-1" },
+    });
   });
 
   it("keeps the claim fields when cancelling a CLAIMED application", async () => {

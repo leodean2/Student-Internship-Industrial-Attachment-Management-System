@@ -6,6 +6,8 @@ import { prismaTxRunner } from "../../infrastructure/transaction";
 import { PrismaAuditRepository } from "../audit/audit.repository";
 import { PrismaAttachmentLifecycleRepository } from "./lifecycle.repository";
 import { AttachmentLifecycleService } from "./lifecycle.service";
+import { PrismaNotificationRepository } from "../notification/notification.repository";
+import { NotificationService } from "../notification/notification.service";
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
@@ -21,6 +23,7 @@ async function main(): Promise<void> {
   const prisma = createPrismaClient({
     adapter: new PrismaPg({ connectionString }),
   });
+  const notifications = new NotificationService({ repo: new PrismaNotificationRepository() });
 
   try {
     const lifecycle = new AttachmentLifecycleService({
@@ -28,6 +31,7 @@ async function main(): Promise<void> {
       audit: new PrismaAuditRepository(),
       runTx: prismaTxRunner(prisma),
       logger,
+      notifications,
     });
     if (execute) {
       const result = await lifecycle.run();

@@ -12,11 +12,13 @@ import {
   type StudentAttachmentRecord,
 } from "./attachment.repository";
 import type { AssignSupervisorInput } from "./attachment.validation";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface AttachmentServiceDeps {
   repo: AttachmentRepository;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
+  notifications: NotificationEmitter;
 }
 
 /** What an Admin sees: student identity and academics (no phone), supervisors, and the termination summary. */
@@ -112,7 +114,7 @@ export class AttachmentService {
     input: AssignSupervisorInput,
   ): Promise<AdminAttachmentView> {
     this.assertAdmin(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const row = await repo.lockById(tx, id);
       if (!row) throw Errors.notFound(NOT_FOUND);
@@ -142,6 +144,15 @@ export class AttachmentService {
           toSupervisorId: input.universitySupervisorId,
           status: row.status,
         },
+      });
+      const parties = await notifications.attachmentParties(tx, id);
+      if (!parties) throw new Error("Attachment is missing notification parties after supervisor assignment.");
+      await notifications.emit(tx, "UNIVERSITY_SUPERVISOR_ASSIGNED", {
+        recipientUserIds: [parties.studentUserId, parties.universitySupervisorUserId].filter(
+          (userId): userId is string => userId !== null,
+        ),
+        actorUserId: actor.userId,
+        entityId: id,
       });
       return toAdminAttachmentView(await this.loadAdmin(tx, id));
     });

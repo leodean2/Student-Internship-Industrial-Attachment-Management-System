@@ -2,6 +2,7 @@ import type { AuditRepository } from "../audit/audit.repository";
 import type { TxRunner } from "../../infrastructure/transaction";
 import { isUniqueViolation } from "../../shared/db/errors";
 import { SYSTEM_USER_ID } from "../../shared/system-user";
+import type { NotificationEmitter } from "../notification/notification.service";
 import {
   LIFECYCLE_BATCH_SIZE,
   type AttachmentLifecycleRepository,
@@ -20,6 +21,7 @@ export interface AttachmentLifecycleServiceDeps {
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
   logger: LifecycleLogger;
+  notifications: NotificationEmitter;
   batchSize?: number;
 }
 
@@ -151,7 +153,7 @@ export class AttachmentLifecycleService {
   }
 
   private async applyOne(step: Step, id: string, counters: Counters): Promise<void> {
-    const { repo, audit, runTx, logger } = this.deps;
+    const { repo, audit, runTx, logger, notifications } = this.deps;
     const spec = STEP_AUDIT[step];
     try {
       const applied = await runTx(async (tx) => {
@@ -164,6 +166,17 @@ export class AttachmentLifecycleService {
           targetType: "Attachment",
           targetId: id,
           metadata: { fromStatus: spec.fromStatus, toStatus: spec.toStatus },
+        });
+        const parties = await notifications.attachmentParties(tx, id);
+        if (!parties) throw new Error("Attachment is missing notification parties after lifecycle transition.");
+        await notifications.emit(tx, step === "ACTIVATE" ? "ATTACHMENT_ACTIVATED" : "ATTACHMENT_COMPLETION_PENDING", {
+          recipientUserIds: [
+            parties.studentUserId,
+            parties.organizationSupervisorUserId,
+            ...(parties.universitySupervisorUserId ? [parties.universitySupervisorUserId] : []),
+          ],
+          actorUserId: SYSTEM_USER_ID,
+          entityId: id,
         });
         return true;
       });

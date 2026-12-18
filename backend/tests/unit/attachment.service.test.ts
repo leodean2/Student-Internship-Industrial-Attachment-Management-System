@@ -12,6 +12,7 @@ import {
   type StudentAttachmentRecord,
 } from "../../src/modules/attachment/attachment.repository";
 import { AttachmentService } from "../../src/modules/attachment/attachment.service";
+import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 import {
   adminAttachmentListQuerySchema,
   assignSupervisorBodySchema,
@@ -152,28 +153,33 @@ function build(initial: AdminAttachmentRecord[] = []) {
       events.push(event);
     },
   };
+  const notifications = createTestNotificationEmitter();
   const runTx: TxRunner = async (fn) => {
     const snapshot = new Map([...repo.items].map(([key, value]) => [key, { ...value }]));
     const count = events.length;
+    const notificationCount = notifications.events.length;
     try {
       return await fn({} as Tx);
     } catch (error) {
       repo.items = snapshot;
       events.length = count;
+      notifications.events.length = notificationCount;
       throw error;
     }
   };
   return {
-    service: new AttachmentService({ repo, audit, runTx }),
+    service: new AttachmentService({ repo, audit, runTx, notifications: notifications.emitter }),
     repo,
     events,
+    notifications: notifications.events,
+    notificationEmitter: notifications.emitter,
     failAudit: () => (auditFails = true),
   };
 }
 
 describe("AttachmentService.assignUniversitySupervisor", () => {
   it("assigns a first supervisor, locking the attachment before the supervisor, and audits it", async () => {
-    const { service, repo, events } = build([attachment()]);
+    const { service, repo, events, notifications } = build([attachment()]);
     const view = await service.assignUniversitySupervisor(admin, "att-1", { universitySupervisorId: "uni-sup-1" });
     expect(view.universitySupervisor).toMatchObject({ id: "uni-sup-1", name: "Supervisor uni-sup-1" });
     expect(repo.items.get("att-1")?.universitySupervisorId).toBe("uni-sup-1");
@@ -187,6 +193,14 @@ describe("AttachmentService.assignUniversitySupervisor", () => {
       }),
     ]);
     expect(repo.calls.indexOf("lock:att-1")).toBeLessThan(repo.calls.indexOf("supLock:uni-sup-1"));
+    expect(notifications[0]).toMatchObject({
+      key: "UNIVERSITY_SUPERVISOR_ASSIGNED",
+      params: {
+        recipientUserIds: ["student-user-att-1", "university-user-att-1"],
+        actorUserId: admin.userId,
+        entityId: "att-1",
+      },
+    });
   });
 
   it("reassigns to another supervisor and records both ids", async () => {
@@ -267,6 +281,18 @@ describe("AttachmentService.assignUniversitySupervisor", () => {
     await expect(
       service.assignUniversitySupervisor(admin, "att-1", { universitySupervisorId: "uni-sup-1" }),
     ).rejects.toThrow(/audit unavailable/);
+    expect(repo.items.get("att-1")?.universitySupervisorId).toBeNull();
+    expect(events).toHaveLength(0);
+  });
+
+  it("rolls the assignment and audit back when the notification write fails", async () => {
+    const { service, repo, events, notificationEmitter } = build([attachment()]);
+    notificationEmitter.emit = async () => {
+      throw new Error("notification unavailable");
+    };
+    await expect(
+      service.assignUniversitySupervisor(admin, "att-1", { universitySupervisorId: "uni-sup-1" }),
+    ).rejects.toThrow(/notification unavailable/);
     expect(repo.items.get("att-1")?.universitySupervisorId).toBeNull();
     expect(events).toHaveLength(0);
   });

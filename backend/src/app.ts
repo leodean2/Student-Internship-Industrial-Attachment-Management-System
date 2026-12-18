@@ -44,6 +44,8 @@ import {
 } from "./modules/final-evaluation/final-evaluation-results.routes";
 import type { FinalEvaluationAdminService } from "./modules/final-evaluation/final-evaluation-admin.service";
 import type { FinalEvaluationStudentService } from "./modules/final-evaluation/final-evaluation-student.service";
+import { createNotificationRouter } from "./modules/notification/notification.routes";
+import type { NotificationInboxService } from "./modules/notification/notification-inbox.service";
 import { createReportingScheduleRouter } from "./modules/reporting-schedule/reporting-schedule.routes";
 import type { ReportingScheduleService } from "./modules/reporting-schedule/reporting-schedule.service";
 import { createTerminationReasonRouter } from "./modules/termination-reason/termination-reason.routes";
@@ -111,6 +113,7 @@ export interface AppDeps {
   finalEvaluations?: FinalEvaluationService;
   finalEvaluationStudent?: FinalEvaluationStudentService;
   finalEvaluationAdmin?: FinalEvaluationAdminService;
+  notificationInbox?: NotificationInboxService;
   reportingSchedule?: ReportingScheduleService;
   terminationReasons?: TerminationReasonService;
   documentTypes?: DocumentTypeService;
@@ -254,6 +257,9 @@ export function createApp(deps: AppDeps): Express {
         requireRole("ADMIN"),
       ),
     );
+  }
+  if (deps.notificationInbox) {
+    api.use("/notifications", createNotificationRouter(deps.notificationInbox, authenticate));
   }
   if (deps.reportingSchedule) {
     api.use("/reporting-schedule", createReportingScheduleRouter(deps.reportingSchedule, authenticate));

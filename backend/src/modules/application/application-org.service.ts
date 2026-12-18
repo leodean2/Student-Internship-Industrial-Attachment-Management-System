@@ -13,12 +13,14 @@ import type {
   SupervisorScope,
 } from "./application-org.repository";
 import type { AcceptInput, DeclineInput } from "./application-org.validation";
+import type { NotificationEmitter } from "../notification/notification.service";
 
 export interface ApplicationOrgServiceDeps {
   repo: ApplicationOrgRepository;
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
   now?: (tx: Tx) => Promise<Date>;
+  notifications: NotificationEmitter;
 }
 
 export function toOrgApplicationView(record: OrgApplicationRecord, profileIds: readonly string[]) {
@@ -82,7 +84,7 @@ export class ApplicationOrgService {
 
   async claim(actor: ActorContext, id: string): Promise<OrgApplicationView> {
     const scope = this.scopeOf(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const { row, profile } = await this.lockVisible(tx, scope, id);
       if (row.status !== "APPROVED") throw Errors.conflict(`Cannot claim an application that is ${row.status}.`);
@@ -96,13 +98,20 @@ export class ApplicationOrgService {
         targetId: id,
         metadata: { fromStatus: "APPROVED", toStatus: "CLAIMED", organizationId: row.organizationId },
       });
+      const studentUserId = await notifications.studentUserId(tx, row.studentId);
+      if (!studentUserId) throw new Error("Student profile is missing its user.");
+      await notifications.emit(tx, "APPLICATION_CLAIMED", {
+        recipientUserIds: [studentUserId],
+        actorUserId: actor.userId,
+        entityId: id,
+      });
       return toOrgApplicationView(await this.reload(tx, id), scope.profileIds);
     });
   }
 
   async accept(actor: ActorContext, id: string, input: AcceptInput): Promise<OrgApplicationView> {
     const scope = this.scopeOf(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const { row, profile } = await this.lockVisible(tx, scope, id);
       if (row.status !== "CLAIMED") throw Errors.conflict(`Cannot accept an application that is ${row.status}.`);
@@ -166,13 +175,29 @@ export class ApplicationOrgService {
           ...(previousAttachmentId === null ? {} : { previousAttachmentId }),
         },
       });
+      const parties = await notifications.attachmentParties(tx, attachment.id);
+      if (!parties) throw new Error("Created attachment is missing notification parties.");
+      await notifications.emit(tx, "APPLICATION_ACCEPTED", {
+        recipientUserIds: [parties.studentUserId],
+        actorUserId: actor.userId,
+        entityId: attachment.id,
+      });
+      await notifications.emit(tx, "ATTACHMENT_CONFIRMED", {
+        recipientUserIds: [
+          parties.studentUserId,
+          parties.organizationSupervisorUserId,
+          ...(parties.universitySupervisorUserId ? [parties.universitySupervisorUserId] : []),
+        ],
+        actorUserId: actor.userId,
+        entityId: attachment.id,
+      });
       return toOrgApplicationView(await this.reload(tx, id), scope.profileIds);
     });
   }
 
   async decline(actor: ActorContext, id: string, input: DeclineInput): Promise<OrgApplicationView> {
     const scope = this.scopeOf(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const { row, profile } = await this.lockVisible(tx, scope, id);
       if (row.status !== "CLAIMED") throw Errors.conflict(`Cannot decline an application that is ${row.status}.`);
@@ -186,6 +211,13 @@ export class ApplicationOrgService {
         targetType: "AttachmentApplication",
         targetId: id,
         metadata: { fromStatus: "CLAIMED", toStatus: "DECLINED", organizationId: row.organizationId },
+      });
+      const studentUserId = await notifications.studentUserId(tx, row.studentId);
+      if (!studentUserId) throw new Error("Student profile is missing its user.");
+      await notifications.emit(tx, "APPLICATION_DECLINED", {
+        recipientUserIds: [studentUserId],
+        actorUserId: actor.userId,
+        entityId: id,
       });
       return toOrgApplicationView(await this.reload(tx, id), scope.profileIds);
     });

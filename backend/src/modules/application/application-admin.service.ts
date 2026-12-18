@@ -6,6 +6,7 @@ import { isUniqueViolation } from "../../shared/db/errors";
 import { Errors } from "../../shared/errors";
 import { canAcceptApplications } from "../organization/organization-eligibility";
 import type { ReapplicationClearanceGate } from "../attachment-termination/termination.clearance";
+import type { NotificationEmitter } from "../notification/notification.service";
 import {
   ADMIN_CANCELLABLE_STATUSES,
   type AdminApplicationListQuery,
@@ -19,6 +20,7 @@ export interface ApplicationAdminServiceDeps {
   audit: Pick<AuditRepository, "record">;
   runTx: TxRunner;
   clearance: ReapplicationClearanceGate;
+  notifications: NotificationEmitter;
 }
 
 export function toAdminApplicationView(record: AdminApplicationRecord) {
@@ -68,7 +70,7 @@ export class ApplicationAdminService {
 
   async create(actor: ActorContext, input: AdminCreateInput): Promise<AdminApplicationView> {
     this.assertAdmin(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     try {
       return await runTx(async (tx) => {
         const student = await repo.lockStudentForShare(tx, input.studentId);
@@ -99,6 +101,13 @@ export class ApplicationAdminService {
           targetId: created.id,
           metadata: { toStatus: "ADMIN_CREATED", organizationId: input.organizationId, studentId: input.studentId },
         });
+        const studentUserId = await notifications.studentUserId(tx, input.studentId);
+        if (!studentUserId) throw new Error("Student profile is missing its user.");
+        await notifications.emit(tx, "APPLICATION_ADMIN_CREATED", {
+          recipientUserIds: [studentUserId],
+          actorUserId: actor.userId,
+          entityId: created.id,
+        });
         return toAdminApplicationView(created);
       });
     } catch (error) {
@@ -119,7 +128,7 @@ export class ApplicationAdminService {
 
   async approve(actor: ActorContext, id: string): Promise<AdminApplicationView> {
     this.assertAdmin(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const row = await this.lockOrThrow(tx, id);
       if (row.status !== "UNDER_REVIEW") throw Errors.conflict(`Cannot approve an application that is ${row.status}.`);
@@ -131,13 +140,18 @@ export class ApplicationAdminService {
         targetId: id,
         metadata: { fromStatus: "UNDER_REVIEW", toStatus: "APPROVED" },
       });
+      await notifications.emit(tx, "APPLICATION_APPROVED", {
+        recipientUserIds: await notifications.organizationSupervisorUserIds(tx, row.organizationId),
+        actorUserId: actor.userId,
+        entityId: id,
+      });
       return toAdminApplicationView(await this.load(tx, id));
     });
   }
 
   async reject(actor: ActorContext, id: string, input: AdminRejectInput): Promise<AdminApplicationView> {
     this.assertAdmin(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const row = await this.lockOrThrow(tx, id);
       if (row.status !== "UNDER_REVIEW") throw Errors.conflict(`Cannot reject an application that is ${row.status}.`);
@@ -151,13 +165,20 @@ export class ApplicationAdminService {
         targetId: id,
         metadata: { fromStatus: "UNDER_REVIEW", toStatus: "REJECTED" },
       });
+      const studentUserId = await notifications.studentUserId(tx, row.studentId);
+      if (!studentUserId) throw new Error("Student profile is missing its user.");
+      await notifications.emit(tx, "APPLICATION_REJECTED", {
+        recipientUserIds: [studentUserId],
+        actorUserId: actor.userId,
+        entityId: id,
+      });
       return toAdminApplicationView(await this.load(tx, id));
     });
   }
 
   async cancel(actor: ActorContext, id: string, input: AdminCancelInput): Promise<AdminApplicationView> {
     this.assertAdmin(actor);
-    const { repo, audit, runTx } = this.deps;
+    const { repo, audit, runTx, notifications } = this.deps;
     return runTx(async (tx) => {
       const row = await this.lockOrThrow(tx, id);
       if (!(ADMIN_CANCELLABLE_STATUSES as readonly ApplicationStatus[]).includes(row.status)) {
@@ -172,6 +193,13 @@ export class ApplicationAdminService {
         targetType: "AttachmentApplication",
         targetId: id,
         metadata: { fromStatus: row.status, toStatus: "CANCELLED", cancelledBy: "ADMIN" },
+      });
+      const studentUserId = await notifications.studentUserId(tx, row.studentId);
+      if (!studentUserId) throw new Error("Student profile is missing its user.");
+      await notifications.emit(tx, "APPLICATION_ADMIN_CANCELLED", {
+        recipientUserIds: [studentUserId],
+        actorUserId: actor.userId,
+        entityId: id,
       });
       return toAdminApplicationView(await this.load(tx, id));
     });

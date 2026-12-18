@@ -589,10 +589,12 @@ model Notification {
   message           String
   relatedEntityType String?
   relatedEntityId   String?
+  dedupeKey         String?
   readAt            DateTime?
   createdAt         DateTime  @default(now())
   recipient         User      @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onUpdate: NoAction)
 
+  @@index([recipientUserId, createdAt(sort: Desc), id(sort: Desc)], map: "ix_notifications_recipient_created")
   @@map("notifications")
 }
 
