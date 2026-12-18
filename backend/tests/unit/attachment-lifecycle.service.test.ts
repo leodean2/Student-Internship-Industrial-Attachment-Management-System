@@ -67,9 +67,13 @@ class FakeRepo implements AttachmentLifecycleRepository {
     return {
       activatable: activatable.slice(0, limit),
       completionDue: completionDue.slice(0, limit),
-      blockedNoSupervisor: { count: noSupervisor.length, sampleIds: noSupervisor.slice(0, 20) },
-      blockedStudentInactive: { count: inactive.length, sampleIds: inactive.slice(0, 20) },
-      truncated: activatable.length > limit || completionDue.length > limit,
+      blockedNoSupervisor: { count: noSupervisor.length, sampleIds: noSupervisor.slice(0, limit) },
+      blockedStudentInactive: { count: inactive.length, sampleIds: inactive.slice(0, limit) },
+      truncated:
+        activatable.length > limit ||
+        completionDue.length > limit ||
+        noSupervisor.length > limit ||
+        inactive.length > limit,
     };
   }
   async lockAttachment(_tx: Tx, id: string) {
@@ -105,7 +109,10 @@ class FakeRepo implements AttachmentLifecycleRepository {
   }
 }
 
-function build(initial: Record<string, FakeAttachment> = {}, options: { batchSize?: number } = {}) {
+function build(
+  initial: Record<string, FakeAttachment> = {},
+  options: { batchSize?: number; failBlockedNotifications?: boolean } = {},
+) {
   const repo = new FakeRepo();
   for (const [id, row] of Object.entries(initial)) repo.attachments.set(id, { ...row });
   const events: AuditEvent[] = [];
@@ -136,12 +143,27 @@ function build(initial: Record<string, FakeAttachment> = {}, options: { batchSiz
     }
   };
   const notifications = createTestNotificationEmitter();
+  const notificationEmitter = options.failBlockedNotifications
+    ? {
+        ...notifications.emitter,
+      emit: async (
+        tx: Tx,
+        key: Parameters<typeof notifications.emitter.emit>[1],
+        params: Parameters<typeof notifications.emitter.emit>[2],
+      ) => {
+          if (key === "ATTACHMENT_BLOCKED_NO_SUPERVISOR" || key === "ATTACHMENT_BLOCKED_STUDENT_INACTIVE") {
+            throw new Error("blocked notification unavailable");
+          }
+          return notifications.emitter.emit(tx, key, params);
+        },
+      }
+    : notifications.emitter;
   const service = new AttachmentLifecycleService({
     repo,
     audit,
     runTx,
     logger,
-    notifications: notifications.emitter,
+    notifications: notificationEmitter,
     batchSize: options.batchSize,
   });
   return { service, repo, events, logs, notifications: notifications.events, failAuditFor };
@@ -183,20 +205,73 @@ describe("AttachmentLifecycleService.run: activation", () => {
   });
 
   it("leaves an attachment with no supervisor CONFIRMED, reports it, and does not count it as processed", async () => {
-    const { service, repo, events, logs } = build({ a1: attachment({ supervisorId: null }) });
+    const { service, repo, events, logs, notifications } = build({ a1: attachment({ supervisorId: null }) });
     const result = await service.run();
     expect(repo.attachments.get("a1")?.status).toBe("CONFIRMED");
     expect(events).toHaveLength(0);
+    expect(notifications).toContainEqual({
+      key: "ATTACHMENT_BLOCKED_NO_SUPERVISOR",
+      params: {
+        recipientUserIds: ["admin-user-1", "admin-user-2"],
+        actorUserId: SYSTEM_USER_ID,
+        entityId: "a1",
+        dedupeKey: "a1",
+      },
+    });
     expect(result).toMatchObject({ activated: 0, blockedNoSupervisor: 1, itemsProcessed: 0, status: "SUCCESS" });
     expect(logs.find((entry) => entry.level === "warn")?.obj).toMatchObject({ count: 1, sampleIds: ["a1"] });
   });
 
   it("leaves an attachment whose student is not ACTIVE CONFIRMED and reports it", async () => {
-    const { service, repo, events } = build({ a1: attachment({ studentActive: false }) });
+    const { service, repo, events, notifications } = build({ a1: attachment({ studentActive: false }) });
     const result = await service.run();
     expect(repo.attachments.get("a1")?.status).toBe("CONFIRMED");
     expect(events).toHaveLength(0);
+    expect(notifications).toContainEqual({
+      key: "ATTACHMENT_BLOCKED_STUDENT_INACTIVE",
+      params: {
+        recipientUserIds: ["admin-user-1", "admin-user-2"],
+        actorUserId: SYSTEM_USER_ID,
+        entityId: "a1",
+        dedupeKey: "a1",
+      },
+    });
     expect(result).toMatchObject({ blockedStudentInactive: 1, itemsProcessed: 0 });
+  });
+
+  it("limits blocked attachment notifications to the configured batch size", async () => {
+    const { service, notifications } = build(
+      {
+        a1: attachment({ supervisorId: null }),
+        a2: attachment({ supervisorId: null }),
+        a3: attachment({ supervisorId: null }),
+      },
+      { batchSize: 2 },
+    );
+    const result = await service.run();
+    expect(notifications).toHaveLength(2);
+    expect(notifications.map(({ params }) => params.entityId)).toEqual(["a1", "a2"]);
+    expect(result.truncated).toBe(true);
+  });
+
+  it("continues processing eligible attachments when blocked notifications fail", async () => {
+    const { service, repo, logs } = build(
+      {
+        blocked: attachment({ supervisorId: null }),
+        eligible: attachment(),
+      },
+      { failBlockedNotifications: true },
+    );
+    const result = await service.run();
+    expect(repo.attachments.get("eligible")?.status).toBe("ACTIVE");
+    expect(result).toMatchObject({ activated: 1, failed: 0, status: "SUCCESS" });
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        level: "warn",
+        msg: "could not record blocked-attachment notifications; the job continues",
+        obj: { error: "Error: blocked notification unavailable" },
+      }),
+    );
   });
 
   it("only touches CONFIRMED and ACTIVE attachments", async () => {

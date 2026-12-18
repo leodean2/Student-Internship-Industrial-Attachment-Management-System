@@ -11,6 +11,8 @@ import {
   type AttachmentLifecycleRepository,
 } from "../../src/modules/attachment-lifecycle/lifecycle.repository";
 import { AttachmentLifecycleService } from "../../src/modules/attachment-lifecycle/lifecycle.service";
+import { PrismaNotificationRepository } from "../../src/modules/notification/notification.repository";
+import { NotificationService, type NotificationEmitter } from "../../src/modules/notification/notification.service";
 import { SYSTEM_USER_ID } from "../../src/shared/system-user";
 import { createTestNotificationEmitter } from "../helpers/notification-emitter";
 
@@ -48,13 +50,14 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
     function makeService(
       repo: AttachmentLifecycleRepository = new TrackingRepository(),
       audit: Pick<AuditRepository, "record"> = new PrismaAuditRepository(),
+      notifications: NotificationEmitter = createTestNotificationEmitter().emitter,
     ) {
       return new AttachmentLifecycleService({
         repo,
         audit,
         runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
         logger,
-        notifications: createTestNotificationEmitter().emitter,
+        notifications,
       });
     }
 
@@ -192,7 +195,9 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         await prisma.organization.deleteMany({ where: { id: { in: organizationIds.splice(0) } } });
       }
       if (userIds.length > 0) {
+        await prisma.notification.deleteMany({ where: { recipientUserId: { in: userIds } } });
         await prisma.auditLog.deleteMany({ where: { actorUserId: { in: userIds } } });
+        await prisma.userRole.deleteMany({ where: { userId: { in: userIds } } });
         await prisma.user.deleteMany({ where: { id: { in: userIds.splice(0) } } });
       }
       applicationIds.splice(0);
@@ -340,6 +345,68 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         status: "SUCCESS",
       });
       expect(jobRuns[0]?.finishedAt).not.toBeNull();
+    });
+
+    it("notifies each active administrator once per blocked attachment across repeated job runs", async () => {
+      const { date: today } = await utcToday();
+      const supervisorId = await createUniversitySupervisor("blocked-notifications");
+      const noSupervisor = await createAttachment({
+        label: "blocked-notification-no-supervisor",
+        startDate: addDays(today, -1),
+        endDate: addDays(today, 30),
+      });
+      const inactiveStudent = await createAttachment({
+        label: "blocked-notification-inactive-student",
+        studentStatus: "DEACTIVATED",
+        universitySupervisorId: supervisorId,
+        startDate: addDays(today, -1),
+        endDate: addDays(today, 30),
+      });
+      const adminIds = await Promise.all([
+        createUser("blocked-notification-admin-one"),
+        createUser("blocked-notification-admin-two"),
+      ]);
+      const inactiveAdminId = await createUser("blocked-notification-admin-inactive", "DEACTIVATED");
+      for (const userId of [...adminIds, inactiveAdminId]) {
+        await prisma.userRole.create({ data: { userId, role: "ADMIN" } });
+      }
+
+      const notifications = new NotificationService({ repo: new PrismaNotificationRepository() });
+      const service = makeService(new TrackingRepository(), new PrismaAuditRepository(), notifications);
+      await service.run();
+      await service.run();
+
+      const rows = await prisma.notification.findMany({
+        where: {
+          recipientUserId: { in: [...adminIds, inactiveAdminId] },
+          relatedEntityId: { in: [noSupervisor.id, inactiveStudent.id] },
+        },
+        select: {
+          recipientUserId: true,
+          type: true,
+          relatedEntityType: true,
+          relatedEntityId: true,
+          dedupeKey: true,
+        },
+      });
+      expect(rows).toHaveLength(4);
+      expect(rows.map((row) => [row.recipientUserId, row.type, row.relatedEntityId]).sort()).toEqual(
+        [
+          [adminIds[0], "ATTACHMENT_BLOCKED_NO_SUPERVISOR", noSupervisor.id],
+          [adminIds[1], "ATTACHMENT_BLOCKED_NO_SUPERVISOR", noSupervisor.id],
+          [adminIds[0], "ATTACHMENT_BLOCKED_STUDENT_INACTIVE", inactiveStudent.id],
+          [adminIds[1], "ATTACHMENT_BLOCKED_STUDENT_INACTIVE", inactiveStudent.id],
+        ].sort(),
+      );
+      expect(rows.every((row) => row.relatedEntityType === "Attachment")).toBe(true);
+      expect(rows.map((row) => row.dedupeKey).sort()).toEqual(
+        [
+          `ATTACHMENT_BLOCKED_NO_SUPERVISOR:${noSupervisor.id}`,
+          `ATTACHMENT_BLOCKED_NO_SUPERVISOR:${noSupervisor.id}`,
+          `ATTACHMENT_BLOCKED_STUDENT_INACTIVE:${inactiveStudent.id}`,
+          `ATTACHMENT_BLOCKED_STUDENT_INACTIVE:${inactiveStudent.id}`,
+        ].sort(),
+      );
     });
 
     it("isolates the one-ACTIVE-per-student unique violation and continues the batch", async () => {

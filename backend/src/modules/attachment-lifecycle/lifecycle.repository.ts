@@ -3,7 +3,6 @@ import type { Tx } from "../../infrastructure/transaction";
 import { ATTACHMENT_LIFECYCLE_JOB_NAME } from "./lifecycle.job-name";
 
 export const LIFECYCLE_BATCH_SIZE = 200;
-const BLOCKED_SAMPLE_SIZE = 20;
 
 export type LifecycleRunStatus = "SUCCESS" | "PARTIAL_FAILURE" | "FAILED";
 
@@ -100,7 +99,7 @@ export class PrismaAttachmentLifecycleRepository implements AttachmentLifecycleR
          AND a."startDate"::date <= (clock_timestamp() AT TIME ZONE 'UTC')::date
          AND a."universitySupervisorId" IS NULL
        ORDER BY a."startDate", a.id
-       LIMIT ${BLOCKED_SAMPLE_SIZE}`;
+       LIMIT ${limit}`;
 
     const studentInactive = await tx.$queryRaw<{ id: string; total: number }[]>`
       SELECT a.id, (count(*) OVER ())::int AS total
@@ -112,7 +111,7 @@ export class PrismaAttachmentLifecycleRepository implements AttachmentLifecycleR
          AND a."universitySupervisorId" IS NOT NULL
          AND u.status <> 'ACTIVE'
        ORDER BY a."startDate", a.id
-       LIMIT ${BLOCKED_SAMPLE_SIZE}`;
+       LIMIT ${limit}`;
 
     return {
       activatable: activatable.slice(0, limit).map((row) => row.id),
@@ -122,7 +121,11 @@ export class PrismaAttachmentLifecycleRepository implements AttachmentLifecycleR
         count: studentInactive[0]?.total ?? 0,
         sampleIds: studentInactive.map((row) => row.id),
       },
-      truncated: activatable.length > limit || completionDue.length > limit,
+      truncated:
+        activatable.length > limit ||
+        completionDue.length > limit ||
+        (noSupervisor[0]?.total ?? 0) > limit ||
+        (studentInactive[0]?.total ?? 0) > limit,
     };
   }
 

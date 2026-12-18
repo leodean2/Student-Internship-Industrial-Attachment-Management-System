@@ -39,6 +39,7 @@ for (const name of [
   "RUN_WEEKLY_LOG_INTEGRATION",
   "RUN_SUPERVISION_VISIT_INTEGRATION",
   "RUN_EVALUATION_WORKFLOW_INTEGRATION",
+  "RUN_NOTIFICATION_INTEGRATION",
 ]) {
   process.env[name] = "true";
 }
@@ -58,6 +59,7 @@ try {
       ...testFilters,
       "--config",
       "vitest.integration.config.mts",
+      "--no-file-parallelism",
       "--reporter=default",
       "--reporter=json",
       `--outputFile.json=${reportPath}`,

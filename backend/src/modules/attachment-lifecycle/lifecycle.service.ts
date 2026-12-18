@@ -108,7 +108,7 @@ export class AttachmentLifecycleService {
   }
 
   private async execute(): Promise<LifecycleRunResult> {
-    const { repo, runTx, logger } = this.deps;
+    const { repo, runTx, logger, notifications } = this.deps;
     const candidates = await runTx((tx) => repo.findCandidates(tx, this.batchSize));
 
     if (candidates.blockedNoSupervisor.count > 0) {
@@ -125,6 +125,38 @@ export class AttachmentLifecycleService {
     }
     if (candidates.truncated) {
       logger.warn({ batchSize: this.batchSize }, "more attachments are due than fit in one run; run again to continue");
+    }
+
+    if (
+      candidates.blockedNoSupervisor.sampleIds.length > 0 ||
+      candidates.blockedStudentInactive.sampleIds.length > 0
+    ) {
+      try {
+        await runTx(async (tx) => {
+          const adminUserIds = await notifications.adminUserIds(tx);
+          for (const id of candidates.blockedNoSupervisor.sampleIds) {
+            await notifications.emit(tx, "ATTACHMENT_BLOCKED_NO_SUPERVISOR", {
+              recipientUserIds: adminUserIds,
+              actorUserId: SYSTEM_USER_ID,
+              entityId: id,
+              dedupeKey: id,
+            });
+          }
+          for (const id of candidates.blockedStudentInactive.sampleIds) {
+            await notifications.emit(tx, "ATTACHMENT_BLOCKED_STUDENT_INACTIVE", {
+              recipientUserIds: adminUserIds,
+              actorUserId: SYSTEM_USER_ID,
+              entityId: id,
+              dedupeKey: id,
+            });
+          }
+        });
+      } catch (error) {
+        logger.warn(
+          { error: describe(error) },
+          "could not record blocked-attachment notifications; the job continues",
+        );
+      }
     }
 
     const activation: Counters = { applied: 0, skipped: 0, failed: 0 };
