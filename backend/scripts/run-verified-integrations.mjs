@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
+import pg from "pg";
 
 const backendRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 config({ path: resolve(backendRoot, ".env") });
@@ -24,6 +25,76 @@ if (decodeURIComponent(databaseUrl.pathname.slice(1)) !== "test_db") {
 if (databaseUrl.hostname.includes("-pooler")) {
   throw new Error("Use a direct TEST_DATABASE_URL for PostgreSQL integration tests.");
 }
+
+// ── Pre-flight: stray outbox rows and job runs ───────────────────────────────
+// Checks for leftover email_outbox rows and outbox-worker job_runs before
+// any test file is loaded. Either condition causes the outbox suites to fail
+// with a confusing "empty table" precondition message. We catch it here and
+// print a clear diagnosis so it can be fixed in seconds.
+//
+// When a filter is active and doesn't match "outbox", the outbox suites won't
+// run so a dirty table won't cause failures. In that case we warn and continue
+// rather than blocking the filtered run entirely.
+{
+  const testFiltersEarly = process.argv.slice(2);
+  const filterMatchesOutbox =
+    testFiltersEarly.length === 0 ||
+    testFiltersEarly.some((f) => f.toLowerCase().includes("outbox"));
+
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    const [{ rows: outboxRows }, { rows: jobRows }] = await Promise.all([
+      client.query(`
+        SELECT id, "templateType", status, attempts, "createdAt"
+        FROM email_outbox
+        ORDER BY "createdAt", id
+      `),
+      client.query(`
+        SELECT id, status, "startedAt"
+        FROM job_runs
+        WHERE "jobName" = 'outbox-worker'
+        ORDER BY "startedAt", id
+      `),
+    ]);
+
+    if (outboxRows.length > 0 || jobRows.length > 0) {
+      const header = filterMatchesOutbox
+        ? "Pre-flight failed: test_db is not clean. The outbox suites require both tables to be empty.\n"
+        : "Pre-flight warning: test_db has stale rows, but the active filter skips the outbox suites.\n";
+
+      (filterMatchesOutbox ? console.error : console.warn)(header);
+
+      if (outboxRows.length > 0) {
+        console.error(`  email_outbox: ${outboxRows.length} row(s)`);
+        for (const r of outboxRows) {
+          console.error(
+            `    id=${r.id}  type=${r.templateType}  status=${r.status}` +
+            `  attempts=${r.attempts}  createdAt=${r.createdAt.toISOString()}`,
+          );
+        }
+      }
+      if (jobRows.length > 0) {
+        console.error(`  job_runs (outbox-worker): ${jobRows.length} row(s)`);
+        for (const r of jobRows) {
+          console.error(
+            `    id=${r.id}  status=${r.status}  startedAt=${r.startedAt.toISOString()}`,
+          );
+        }
+      }
+
+      if (filterMatchesOutbox) {
+        console.error("\nReview and clean the stale rows before re-running.");
+        throw new Error("Verified integration pre-flight found outbox data or outbox-worker job runs.");
+      } else {
+        console.warn("\nReview and clean the stale rows before an unfiltered run.");
+      }
+    }
+  } finally {
+    await client.end();
+  }
+}
+// ── End pre-flight ───────────────────────────────────────────────────────────
 
 for (const name of [
   "RUN_EMAIL_OUTBOX_INTEGRATION",

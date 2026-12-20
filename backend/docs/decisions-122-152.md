@@ -1,4 +1,4 @@
-# Decisions 122–133: Phase 8 Weekly Logs
+# Decisions 122–152: Phases 8–11
 
 ## Decision #122 — Working assumptions
 
@@ -288,3 +288,51 @@ see no current result during reopen, and the reason is recorded in audit metadat
 **Decision:** Phase 5 protection prevents both deletion and name/weight edits for a criterion that
 has any industry or final rating. Referencing rows are detected transactionally, and a replacement
 must use a new criterion code instead.
+
+---
+
+## Decision #150 — Notification delivery and privacy
+
+**Status:** Approved.
+
+**Decision:** Notifications use a typed event catalogue with fixed English titles and messages;
+`type` equals the event key. Writers emit after the existing audit event, in the same transaction,
+and resolve recipients through that transaction. The actor is excluded and only `ACTIVE` users
+receive notices. A notification write failure rolls back the corresponding user action. Notification
+copy and metadata never contain evaluation content, scores, comments, free-text reasons, or other
+private workflow content. Related entity type and id are stored together for navigation. A nullable
+dedupe key is unique per recipient when present; inbox and unread-list indexes support stable
+`createdAt DESC, id DESC` paging.
+
+## Decision #151 — Notification inbox
+
+**Status:** Approved.
+
+**Decision:** Every authenticated role may list only its own notifications, with an optional unread
+filter and a `createdAt`/`id` cursor, and may read its unread count, mark one notification read, or
+mark all its notifications read. Read timestamps use the database clock. Marking is idempotent;
+another user's notification id is indistinguishable from a missing id and returns 404. V1 has no
+notification delete endpoint.
+
+## Decision #152 — Notification recipients and intervention deduplication
+
+**Status:** Approved.
+
+**Decision:** Application creation and decisions notify the affected student; approval notifies all
+active Organization Supervisors of the organization. Acceptance emits one student-facing
+`APPLICATION_ACCEPTED` notice pointing to the created attachment; it does not also emit
+`ATTACHMENT_CONFIRMED`. Supervisor assignment notifies the student and newly assigned University
+Supervisor. Activation and completion-pending notices go to the student, assigned University
+Supervisor, and assigned Organization Supervisor. Log submission notifies the assigned University
+Supervisor; log review/revision and organization verification notify the student. Visit creation
+notifies the student and acknowledgement notifies the University Supervisor. The first industry
+evaluation save notifies the University Supervisor; finalization notifies the student; reopening
+notifies the student and University Supervisor. Termination notifies the other attachment parties,
+and a clearance-requiring termination also notifies active Admins; granting clearance notifies the
+student.
+
+The lifecycle job sends active Admins deduplicated notices for attachments blocked from starting
+because they have no University Supervisor or their student account is inactive. These intervention
+notices are deduplicated per Admin and attachment. Failure to emit these blocked-attachment notices
+is logged and must not stop lifecycle processing. The Organization Supervisor is an additional
+recipient of activation and completion-pending notices; this is intentional.
