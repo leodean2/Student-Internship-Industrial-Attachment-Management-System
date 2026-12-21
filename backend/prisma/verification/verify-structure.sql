@@ -22,7 +22,7 @@
 WITH checks(label, expected, actual) AS (VALUES
  ('1. base tables',                         35, (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name NOT LIKE '\_%' AND table_name <> '_prisma_migrations')),
  ('5. ordinary unique indexes (non-pk)',    30, (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexdef LIKE 'CREATE UNIQUE%' AND indexdef NOT LIKE '%WHERE%' AND indexname NOT LIKE '%pkey')),
- ('6. partial unique indexes',               6, (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexdef LIKE 'CREATE UNIQUE%' AND indexdef LIKE '%WHERE%')),
+ ('6. partial unique indexes',               8, (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexdef LIKE 'CREATE UNIQUE%' AND indexdef LIKE '%WHERE%')),
  ('7. CHECK constraints',                   49, (SELECT count(*) FROM pg_constraint WHERE contype='c' AND connamespace='public'::regnamespace)),
  ('7. weekly reviewer required check',       1, (SELECT count(*) FROM pg_constraint WHERE contype='c' AND conrelid='weekly_logs'::regclass AND conname='ck_weekly_log_reviewer_required')),
  ('7. weekly submitted content check',       1, (SELECT count(*) FROM pg_constraint WHERE contype='c' AND conrelid='weekly_logs'::regclass AND conname='ck_weekly_log_submitted_content')),
@@ -87,7 +87,10 @@ WITH checks(label, expected, actual) AS (VALUES
  ('E7. index assertion: uq_application_one_unresolved_per_student present', 1, (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND tablename='attachment_applications' AND indexname='uq_application_one_unresolved_per_student')),
  ('E8. cancelledById column is nullable',                   1, (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='attachment_applications' AND column_name='cancelledById' AND is_nullable='YES')),
  ('E9. declinedAt column is nullable',                      1, (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='attachment_applications' AND column_name='declinedAt' AND is_nullable='YES')),
- ('E10. cancelledByType column absent',                     0, (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='attachment_applications' AND column_name='cancelledByType'))
+ ('E10. cancelledByType column absent',                     0, (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='attachment_applications' AND column_name='cancelledByType')),
+ ('12-A. one document per application/type index exists', 1, (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND tablename='documents' AND indexname='uq_document_one_per_application_type')),
+ ('12-A. one document per attachment/type index exists',  1, (SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND tablename='documents' AND indexname='uq_document_one_per_attachment_type')),
+ ('12-A. document version update trigger exists',         1, (SELECT count(*) FROM pg_trigger WHERE tgrelid='document_versions'::regclass AND tgname='trg_document_versions_guard_update' AND NOT tgisinternal))
 )
 SELECT label, expected, actual, CASE WHEN expected=actual THEN 'PASS' ELSE 'FAIL' END AS result FROM checks;
 -- The introspection round-trip is done outside SQL:  npx prisma db pull --print   then diff against schema.prisma

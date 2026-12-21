@@ -77,6 +77,11 @@ import { WeeklyLogAdminService } from "./modules/weekly-log/weekly-log-admin.ser
 import { PrismaWeeklyLogAdminRepository } from "./modules/weekly-log/weekly-log-admin.repository";
 import { PrismaSupervisionVisitRepository } from "./modules/supervision-visit/supervision-visit.repository";
 import { SupervisionVisitService } from "./modules/supervision-visit/supervision-visit.service";
+import { PrismaDocumentRepository } from "./modules/document/document.repository";
+import { DocumentService } from "./modules/document/document.service";
+import { PrismaDocumentAccessRepository } from "./modules/document/document-access.repository";
+import { DocumentAccessService } from "./modules/document/document-access.service";
+import { R2ObjectStorage } from "./modules/document/document.storage";
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
@@ -309,6 +314,34 @@ const supervisionVisits = new SupervisionVisitService({
   notifications,
 });
 
+const documentStorage =
+  env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET_NAME
+    ? new R2ObjectStorage({
+        accountId: env.R2_ACCOUNT_ID,
+        accessKeyId: env.R2_ACCESS_KEY_ID,
+        secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+        bucket: env.R2_BUCKET_NAME,
+      })
+    : undefined;
+
+const documents = documentStorage
+  ? new DocumentService({
+      repo: new PrismaDocumentRepository(),
+      storage: documentStorage,
+      audit: new PrismaAuditRepository(),
+      runTx: prismaTxRunner(prisma),
+    })
+  : undefined;
+
+const documentAccess = documentStorage
+  ? new DocumentAccessService({
+      repo: new PrismaDocumentAccessRepository(),
+      storage: documentStorage,
+      audit: new PrismaAuditRepository(),
+      runTx: prismaTxRunner(prisma),
+    })
+  : undefined;
+
 const app = createApp({
   logger,
   corsOrigins: parseCorsOrigins(env.CORS_ORIGIN),
@@ -344,6 +377,8 @@ const app = createApp({
   weeklyLogOrg,
   weeklyLogAdmin,
   supervisionVisits,
+  documents,
+  documentAccess,
   trustProxyHops: env.TRUST_PROXY_HOPS,
 });
 

@@ -11,6 +11,7 @@
     "dev": "tsx watch src/server.ts",
     "dev:worker": "tsx watch src/worker.ts",
     "build": "prisma generate && tsc -p tsconfig.build.json",
+    "postinstall": "prisma generate",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "cleanup:student-registrations": "node dist/cleanup.js",
@@ -26,11 +27,13 @@
     "mutation": "stryker run"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
     "@neon/config": "^1.9.1",
     "@neon/env": "^1.6.2",
     "@prisma/adapter-pg": "~6.19.3",
     "@prisma/client": "~6.19.3",
     "bcrypt": "^6.0.0",
+    "busboy": "^1.6.0",
     "cookie": "^0.7.2",
     "cors": "^2.8.6",
     "csv-parse": "^7.0.3",
@@ -43,7 +46,10 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "^10.0.0",
+    "@stryker-mutator/vitest-runner": "^10.0.0",
     "@types/bcrypt": "^5.0.2",
+    "@types/busboy": "^1.5.5",
     "@types/cookie": "^0.6.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
@@ -51,8 +57,6 @@
     "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
-    "@stryker-mutator/core": "^10.0.0",
-    "@stryker-mutator/vitest-runner": "^10.0.0",
     "prisma": "~6.19.3",
     "supertest": "^7.3.1",
     "tsx": "^4.23.15",

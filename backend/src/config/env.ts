@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const logLevel = z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info");
+const optionalEnvValue = z.preprocess((value) => (value === "" ? undefined : value), z.string().min(1).optional());
 
 const isHttpUrl = (value: string): boolean => {
   try {
@@ -32,6 +33,10 @@ const schema = z.object({
   PASSWORD_RESET_EMAIL_LIMIT_PER_HOUR: z.coerce.number().int().min(1).max(100).default(3),
   // Optional stable key for HMAC throttle-key hashing. Unset = random per-process key (correct for the in-memory store).
   THROTTLE_KEY_SECRET: z.string().min(32).optional(),
+  R2_ACCOUNT_ID: optionalEnvValue,
+  R2_ACCESS_KEY_ID: optionalEnvValue,
+  R2_SECRET_ACCESS_KEY: optionalEnvValue,
+  R2_BUCKET_NAME: optionalEnvValue,
 }).superRefine((v, ctx) => {
   if (v.NODE_ENV === "production" && !v.APP_BASE_URL) {
     ctx.addIssue({
@@ -45,6 +50,14 @@ const schema = z.object({
       code: "custom",
       path: ["APP_BASE_URL"],
       message: "APP_BASE_URL must use https in production",
+    });
+  }
+  const r2Values = [v.R2_ACCOUNT_ID, v.R2_ACCESS_KEY_ID, v.R2_SECRET_ACCESS_KEY, v.R2_BUCKET_NAME];
+  if (r2Values.some(Boolean) && r2Values.some((value) => !value)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["R2_ACCOUNT_ID"],
+      message: "R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET_NAME must be set together",
     });
   }
 }).transform((v) => ({ ...v, APP_BASE_URL: v.APP_BASE_URL ?? "http://localhost:5173" }));

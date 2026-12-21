@@ -19,6 +19,34 @@ describe("environment validation (fail fast at startup)", () => {
       EMAIL_VERIFY_FAILED_ATTEMPT_LIMIT: 10,
       EMAIL_VERIFY_WINDOW_MS: 900_000,
     });
+    expect(env.R2_ACCOUNT_ID).toBeUndefined();
+  });
+
+  it("accepts empty optional R2 placeholders but requires all storage settings together", () => {
+    expect(
+      loadEnv({
+        ...valid,
+        R2_ACCOUNT_ID: "",
+        R2_ACCESS_KEY_ID: "",
+        R2_SECRET_ACCESS_KEY: "",
+        R2_BUCKET_NAME: "",
+      }),
+    ).toMatchObject({
+      R2_ACCOUNT_ID: undefined,
+      R2_ACCESS_KEY_ID: undefined,
+      R2_SECRET_ACCESS_KEY: undefined,
+      R2_BUCKET_NAME: undefined,
+    });
+    expect(() => loadEnv({ ...valid, R2_ACCOUNT_ID: "account" })).toThrow(/must be set together/);
+    expect(
+      loadEnv({
+        ...valid,
+        R2_ACCOUNT_ID: "account",
+        R2_ACCESS_KEY_ID: "access",
+        R2_SECRET_ACCESS_KEY: "secret",
+        R2_BUCKET_NAME: "bucket",
+      }),
+    ).toMatchObject({ R2_ACCOUNT_ID: "account", R2_BUCKET_NAME: "bucket" });
   });
 
   it("validates configurable verification failure throttles", () => {

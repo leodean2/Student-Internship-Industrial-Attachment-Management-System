@@ -69,6 +69,9 @@ import {
   createSupervisionVisitUniversityRouter,
 } from "./modules/supervision-visit/supervision-visit.routes";
 import type { SupervisionVisitService } from "./modules/supervision-visit/supervision-visit.service";
+import { createDocumentRouter } from "./modules/document/document.routes";
+import type { DocumentService } from "./modules/document/document.service";
+import type { DocumentAccessService } from "./modules/document/document-access.service";
 import { createPasswordResetRouter } from "./modules/auth/password-reset.routes";
 import type { PasswordResetService } from "./modules/auth/password-reset.service";
 import { createSessionRouter } from "./modules/auth/session.routes";
@@ -124,6 +127,8 @@ export interface AppDeps {
   weeklyLogOrg?: WeeklyLogOrgService;
   weeklyLogAdmin?: WeeklyLogAdminService;
   supervisionVisits?: SupervisionVisitService;
+  documents?: DocumentService;
+  documentAccess?: DocumentAccessService;
   /** Reverse proxies in front of the API (Render: 1). 0 = ignore X-Forwarded-For. See TRUST_PROXY_HOPS. */
   trustProxyHops?: number;
 }
@@ -269,6 +274,18 @@ export function createApp(deps: AppDeps): Express {
   }
   if (deps.documentTypes) {
     api.use("/document-types", createDocumentTypeRouter(deps.documentTypes, authenticate));
+  }
+  if (deps.documents && deps.documentAccess) {
+    api.use(
+      "/documents",
+      createDocumentRouter(
+        deps.documents,
+        deps.documentAccess,
+        authenticate,
+        requireRole("STUDENT"),
+        requireRole("STUDENT", "UNIVERSITY_SUPERVISOR", "ORGANIZATION_SUPERVISOR", "ADMIN"),
+      ),
+    );
   }
   if (deps.attachments) {
     api.use(
