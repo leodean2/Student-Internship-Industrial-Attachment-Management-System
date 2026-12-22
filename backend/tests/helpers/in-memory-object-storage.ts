@@ -9,6 +9,7 @@ export class InMemoryObjectStorage implements ObjectStorage {
   readonly objects = new Map<string, { body: Buffer; contentType: string; lastModified: Date }>();
   failPut = false;
   failDelete = false;
+  readonly failDeleteKeys = new Set<string>();
 
   async put(key: string, body: Buffer, options: { contentType: string }): Promise<void> {
     if (this.failPut) throw new Error("storage unavailable");
@@ -27,8 +28,14 @@ export class InMemoryObjectStorage implements ObjectStorage {
   }
 
   async delete(key: string): Promise<void> {
-    if (this.failDelete) throw new Error("storage cleanup unavailable");
+    if (this.failDelete || this.failDeleteKeys.has(key)) throw new Error("storage cleanup unavailable");
     this.objects.delete(key);
+  }
+
+  setLastModified(key: string, lastModified: Date): void {
+    const object = this.objects.get(key);
+    if (!object) throw new Error("Cannot change last-modified time for an unknown object.");
+    object.lastModified = lastModified;
   }
 
   async list(prefix: string): Promise<StoredObjectSummary[]> {

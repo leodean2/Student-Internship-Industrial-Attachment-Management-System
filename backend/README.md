@@ -171,6 +171,29 @@ seeded SYSTEM actor while their prior actor ID is preserved in metadata. Related
 all related outbox rows are deleted under row locks so an active worker claim is not raced, and
 recipient notifications are removed without touching other users' notifications.
 
+### Document storage orphan sweep
+
+The document storage sweep is a one-shot command intended for an external scheduler; it does not run
+inside the API or email-worker loop. Build the backend, then invoke
+`npm run sweep:document-storage` for a dry run. It reports unreferenced objects older than 24 hours
+and missing document-version objects older than one hour without deleting anything. Configure all
+four `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME` settings.
+Review the counts and confirm the target bucket before execution: set
+`DOCUMENT_SWEEP_CONFIRM_BUCKET` to exactly the configured `R2_BUCKET_NAME` for that command only;
+do not save it in `.env`. In PowerShell:
+
+```powershell
+$env:DOCUMENT_SWEEP_CONFIRM_BUCKET = "<exact R2_BUCKET_NAME>"
+npm run sweep:document-storage -- --execute
+Remove-Item Env:DOCUMENT_SWEEP_CONFIRM_BUCKET
+```
+
+Execute mode refuses to start without this match.
+Each run deletes at most 100 eligible objects, oldest first; the output reports the remaining
+orphans. It rechecks each storage key against `document_versions` immediately before deletion,
+records a `document-orphan-sweep` job run, and stores counts only in its audit event. The sweep
+prefix and ages are validated programmatic options for tests; the CLI does not expose overrides.
+
 ## Tests
 
 ```bash
