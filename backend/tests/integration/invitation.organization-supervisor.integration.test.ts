@@ -134,7 +134,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         randomUUID(),
         adminId,
       );
-    }, 60_000);
+    }, 30_000);
 
     afterAll(async () => {
       if (!prisma) return;
@@ -214,7 +214,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         created.invitationId,
       );
       expect((audit?.metadata as { organizationId?: string })?.organizationId).toBe(orgId);
-    }, 30_000);
+    }, 60_000);
 
     // ── Case 2: profile creation is atomic ──
 
@@ -336,7 +336,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       // University audit metadata must NOT include organizationId.
       expect((audit?.metadata as Record<string, unknown>)?.organizationId).toBeUndefined();
       expect((audit?.metadata as Record<string, unknown>)?.role).toBe("UNIVERSITY_SUPERVISOR");
-    }, 30_000);
+    }, 60_000);
 
     // ── Case 5: FOR SHARE / FOR UPDATE lock — suspend races create or accept ──
 

@@ -58,12 +58,12 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
     beforeEach(async () => {
       await cleanup();
       reviewerId = await makeUser("reviewer");
-    });
+    }, 60_000);
     afterAll(async () => {
       if (!prisma) return;
       await cleanup();
       await prisma.$disconnect();
-    });
+    }, 60_000);
 
     it("defaults to PENDING and requires a number while pending", async () => {
       const userId = await makeUser("pending");

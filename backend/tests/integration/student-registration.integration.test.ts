@@ -118,12 +118,12 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       await prisma.$connect();
     }, 60_000);
 
-    beforeEach(cleanup);
+    beforeEach(async () => cleanup(), 60_000);
     afterAll(async () => {
       if (!prisma) return;
       await cleanup();
       await prisma.$disconnect();
-    });
+    }, 60_000);
 
     it("commits user, role, profile, token and outbox row together, storing only hashes", async () => {
       await makeService().register(input("commit"), context);

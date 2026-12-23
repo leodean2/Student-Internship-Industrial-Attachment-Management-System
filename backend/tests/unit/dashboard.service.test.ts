@@ -73,6 +73,7 @@ function emptyAdminSnapshot(overrides: Partial<DashboardAdminSnapshot> = {}): Da
     failedOutbox: [],
     attachmentStatusCounts: [],
     attentionCandidateCount: 0,
+    attentionStudentCount: 0,
     attentionCandidates: [],
     ...overrides,
   };
@@ -186,6 +187,7 @@ describe("role dashboards", () => {
   it("uses the database UTC date, the configured warning window, and one attention item per student", async () => {
     const adminSnapshot = emptyAdminSnapshot({
       attentionCandidateCount: DASHBOARD_ATTENTION_SCAN_LIMIT + 1,
+      attentionStudentCount: 2,
       attentionCandidates: [
         attentionAttachment({
           id: "active-with-revision",
@@ -224,10 +226,11 @@ describe("role dashboards", () => {
 
     const dashboard = await service.admin(actor);
 
-    expect(getAdminSnapshot).toHaveBeenCalledWith(expect.anything(), today, 7);
+    expect(getAdminSnapshot).toHaveBeenCalledWith(expect.anything(), today, 7, 2);
     expect(dashboard.studentsRequiringAttention.truncated).toBe(true);
     expect(dashboard.studentsRequiringAttention.scannedAttachments).toBe(3);
     expect(dashboard.studentsRequiringAttention.items).toHaveLength(2);
+    expect(dashboard.studentsRequiringAttention.count).toBe(2);
     expect(dashboard.studentsRequiringAttention.items[0]).toMatchObject({
       student: { name: "student-one" },
       logsNeedingRevisionCount: 1,
@@ -236,6 +239,41 @@ describe("role dashboards", () => {
       student: { name: "student-two" },
       finalEvaluationOverdue: true,
     });
+  });
+
+  it("truncates the Admin attention list at the public list cap while preserving its full count", async () => {
+    const attentionCandidates = Array.from({ length: 21 }, (_, index) =>
+      attentionAttachment({
+        id: `attention-${index}`,
+        studentId: `student-${index}`,
+        status: "ACTIVE",
+        endDate: new Date("2026-07-21T00:00:00.000Z"),
+        logStatus: "NEEDS_REVISION",
+      }),
+    );
+    const service = new DashboardService({
+      repo: repository({
+        getAdminSnapshot: async () =>
+          emptyAdminSnapshot({
+            attentionCandidateCount: attentionCandidates.length,
+            attentionStudentCount: attentionCandidates.length,
+            attentionCandidates,
+          }),
+      }),
+      runTx,
+      startingSoonDays: 7,
+      now: async () => instant,
+    });
+    const dashboard = await service.admin({
+      userId: "admin-user",
+      status: "ACTIVE",
+      roles: new Set(["ADMIN"]),
+      profileIds: { organizationSupervisor: [] },
+    });
+
+    expect(dashboard.studentsRequiringAttention.count).toBe(21);
+    expect(dashboard.studentsRequiringAttention.items).toHaveLength(20);
+    expect(dashboard.studentsRequiringAttention.truncated).toBe(true);
   });
 
   it("rejects a negative or fractional starting-soon setting", () => {

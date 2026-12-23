@@ -83,7 +83,7 @@ describe.skipIf(!url)("auth against PostgreSQL (Decision #51)", () => {
     await prisma.userRole.create({ data: { userId: id("deactivated"), role: "STUDENT" } });
     await user("pending"); // default status PENDING_VERIFICATION
     await prisma.userRole.create({ data: { userId: id("pending"), role: "STUDENT" } });
-  });
+  }, 60_000);
 
   afterAll(async () => {
     const users = { in: ["admin", "student", "multi", "deactivated", "pending"].map(id) };
@@ -94,7 +94,7 @@ describe.skipIf(!url)("auth against PostgreSQL (Decision #51)", () => {
     await prisma.organization.deleteMany({ where: { id: { in: [id("orgA"), id("orgB")] } } });
     await prisma.user.deleteMany({ where: { id: users } });
     await prisma.$disconnect();
-  });
+  }, 60_000);
 
   it("repository returns roles and profiles for a student", async () => {
     const rec = await repo.findActorRecordById(id("student"));

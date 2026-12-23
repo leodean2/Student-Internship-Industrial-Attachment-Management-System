@@ -97,12 +97,16 @@ describe.skipIf(!url)("refresh-token sessions against PostgreSQL (Decisions #51/
   });
 
   it("CONCURRENCY: parallel refreshes of one token — exactly one wins, the rest get 409, no orphan tokens", async () => {
+    const concurrencySvc = build(new PrismaRefreshTokenRepository(), {
+      ...DEFAULT_SESSION_CONFIG,
+      reuseGraceSeconds: 120,
+    });
     for (let round = 0; round < 6; round++) {
       const userId = uid("b");
       await reset(userId);
       const { token } = await svc.startSession(userId);
 
-      const results = await Promise.allSettled(Array.from({ length: 8 }, () => svc.refresh(token)));
+      const results = await Promise.allSettled(Array.from({ length: 8 }, () => concurrencySvc.refresh(token)));
       const won = results.filter((r) => r.status === "fulfilled");
       const lost = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
 

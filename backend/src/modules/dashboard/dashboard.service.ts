@@ -270,9 +270,14 @@ export class DashboardService {
     return this.deps.runTx(async (tx) => {
       const now = await this.now(tx);
       const today = utcDay(now);
-      const snapshot = await this.deps.repo.getAdminSnapshot(tx, today, this.deps.startingSoonDays);
+      const deadlineOffsetDays = await this.deadlineOffset(tx);
+      const snapshot = await this.deps.repo.getAdminSnapshot(
+        tx,
+        today,
+        this.deps.startingSoonDays,
+        deadlineOffsetDays,
+      );
       const scan = snapshot.attentionCandidates.slice(0, DASHBOARD_ATTENTION_SCAN_LIMIT);
-      const deadlineOffsetDays = scan.length > 0 ? await this.deadlineOffset(tx) : 0;
       const attentionByStudent = new Map<
         string,
         {
@@ -308,7 +313,7 @@ export class DashboardService {
       const attentionItems = [...attentionByStudent.values()];
       const attentionTruncated =
         snapshot.attentionCandidateCount > DASHBOARD_ATTENTION_SCAN_LIMIT ||
-        attentionItems.length > DASHBOARD_LIST_LIMIT;
+        snapshot.attentionStudentCount > DASHBOARD_LIST_LIMIT;
       const approvedApplications = snapshot.unclaimedApplications.map((application) => ({
         id: application.id,
         organizationName: application.organization.name,
@@ -345,7 +350,7 @@ export class DashboardService {
         failedOutbox: listOf(snapshot.failedOutbox, snapshot.failedOutboxCount),
         attachmentsByStatus: statusCounts(snapshot.attachmentStatusCounts),
         studentsRequiringAttention: {
-          ...listOf(attentionItems),
+          ...listOf(attentionItems, snapshot.attentionStudentCount),
           truncated: attentionTruncated,
           scannedAttachments: scan.length,
           scanLimit: DASHBOARD_ATTENTION_SCAN_LIMIT,

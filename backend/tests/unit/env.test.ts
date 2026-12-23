@@ -73,6 +73,7 @@ describe("environment validation (fail fast at startup)", () => {
     expect(loadEnv({ ...valid, DASHBOARD_STARTING_SOON_DAYS: "0" }).DASHBOARD_STARTING_SOON_DAYS).toBe(0);
     expect(loadEnv({ ...valid, DASHBOARD_STARTING_SOON_DAYS: "14" }).DASHBOARD_STARTING_SOON_DAYS).toBe(14);
     expect(() => loadEnv({ ...valid, DASHBOARD_STARTING_SOON_DAYS: "-1" })).toThrow(/DASHBOARD_STARTING_SOON_DAYS/);
+    expect(() => loadEnv({ ...valid, DASHBOARD_STARTING_SOON_DAYS: "1.5" })).toThrow(/DASHBOARD_STARTING_SOON_DAYS/);
   });
 
   it("requires an HTTPS application base URL in production", () => {

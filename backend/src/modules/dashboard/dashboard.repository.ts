@@ -213,6 +213,7 @@ export interface DashboardAdminSnapshot {
   failedOutbox: { id: string; templateType: string; createdAt: Date; attempts: number }[];
   attachmentStatusCounts: { status: AttachmentStatus; count: number }[];
   attentionCandidateCount: number;
+  attentionStudentCount: number;
   attentionCandidates: DashboardAttentionAttachment[];
 }
 
@@ -225,7 +226,12 @@ export interface DashboardRepository {
     scope: { profileIds: string[]; organizationIds: string[] },
     today: Date,
   ): Promise<DashboardOrganizationSnapshot>;
-  getAdminSnapshot(tx: Tx, today: Date, startingSoonDays: number): Promise<DashboardAdminSnapshot>;
+  getAdminSnapshot(
+    tx: Tx,
+    today: Date,
+    startingSoonDays: number,
+    deadlineOffsetDays: number,
+  ): Promise<DashboardAdminSnapshot>;
 }
 
 const pageLimit = 21;
@@ -535,7 +541,12 @@ export class PrismaDashboardRepository implements DashboardRepository {
     };
   }
 
-  async getAdminSnapshot(tx: Tx, today: Date, startingSoonDays: number): Promise<DashboardAdminSnapshot> {
+  async getAdminSnapshot(
+    tx: Tx,
+    today: Date,
+    startingSoonDays: number,
+    deadlineOffsetDays: number,
+  ): Promise<DashboardAdminSnapshot> {
     const throughDate = new Date(today.getTime() + startingSoonDays * 86_400_000);
     const blockedWhere = { status: "CONFIRMED" as const, startDate: { lte: today } };
     const noSupervisorWhere = { ...blockedWhere, universitySupervisorId: null };
@@ -573,6 +584,7 @@ export class PrismaDashboardRepository implements DashboardRepository {
       failedOutbox,
       attachmentStatusCounts,
       attentionCandidateCount,
+      attentionStudentCount,
       attentionCandidates,
     ] = await Promise.all([
       tx.attachmentApplication.count({ where: { status: "UNDER_REVIEW" } }),
@@ -679,6 +691,7 @@ export class PrismaDashboardRepository implements DashboardRepository {
       }),
       tx.attachment.groupBy({ by: ["status"], _count: { _all: true } }),
       tx.attachment.count({ where: attentionWhere }),
+      this.countAttentionStudents(tx, today, deadlineOffsetDays),
       tx.attachment.findMany({
         where: attentionWhere,
         select: attentionAttachmentSelect,
@@ -704,7 +717,56 @@ export class PrismaDashboardRepository implements DashboardRepository {
       failedOutbox,
       attachmentStatusCounts: attachmentStatusCounts.map((row) => ({ status: row.status, count: row._count._all })),
       attentionCandidateCount,
+      attentionStudentCount,
       attentionCandidates,
     };
+  }
+
+  private async countAttentionStudents(tx: Tx, today: Date, deadlineOffsetDays: number): Promise<number> {
+    const todayText = today.toISOString().slice(0, 10);
+    const rows = await tx.$queryRaw<{ count: number }[]>`
+      SELECT COUNT(DISTINCT a."studentId")::int AS count
+        FROM attachments a
+       WHERE a.status IN ('ACTIVE', 'COMPLETION_PENDING')
+         AND (
+           EXISTS (
+             SELECT 1 FROM weekly_logs wl
+              WHERE wl."attachmentId" = a.id AND wl.status = 'NEEDS_REVISION'
+           )
+           OR (
+             a."endDate" < ${todayText}::date
+             AND NOT EXISTS (
+               SELECT 1 FROM final_evaluations fe
+                WHERE fe."attachmentId" = a.id
+                  AND fe.status = 'FINALIZED'
+                  AND fe."supersededAt" IS NULL
+             )
+           )
+           OR EXISTS (
+             SELECT 1
+               FROM generate_series(
+                 1,
+                 CEIL(
+                   ((a."endDate"::date - a."startDate"::date + 1)::numeric)
+                   / a."reportingPeriodLengthDays"
+                 )::int
+               ) AS p("periodNumber")
+              WHERE LEAST(
+                      a."startDate"::date + (p."periodNumber" - 1) * a."reportingPeriodLengthDays"
+                        + a."reportingPeriodLengthDays" - 1,
+                      a."endDate"::date
+                    ) + ${deadlineOffsetDays}::int < ${todayText}::date
+                AND NOT EXISTS (
+                  SELECT 1
+                    FROM weekly_logs wl
+                    JOIN weekly_log_versions wlv ON wlv."weeklyLogId" = wl.id
+                   WHERE wl."attachmentId" = a.id
+                     AND wl."periodNumber" = p."periodNumber"
+                )
+           )
+         )`;
+    const count = rows[0]?.count;
+    if (count === undefined) throw new Error("Dashboard attention count query returned no result.");
+    return count;
   }
 }

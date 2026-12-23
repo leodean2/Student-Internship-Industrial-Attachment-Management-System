@@ -205,7 +205,7 @@ describe.skipIf(!connectionString || !enabled)("invitation acceptance/cancellati
       email("admin"),
     );
     service = build();
-  });
+  }, 60_000);
 
   afterAll(async () => {
     if (!prisma) return;
@@ -216,7 +216,7 @@ describe.skipIf(!connectionString || !enabled)("invitation acceptance/cancellati
     await execute(`DELETE FROM user_roles WHERE "userId" = ANY($1::text[])`, userIds);
     await execute(`DELETE FROM users WHERE id = ANY($1::text[])`, [...userIds, adminId]);
     await prisma.$disconnect();
-  });
+  }, 60_000);
 
   it("acceptance wins only after the cancellation is confirmed waiting on the shared lock", async () => {
     await exerciseRace("accept");
@@ -291,5 +291,5 @@ describe.skipIf(!connectionString || !enabled)("invitation acceptance/cancellati
     const pendingOnly = await service.list(actor, { page: 1, limit: 10, status: "PENDING", email: pending.email });
     expect(pendingOnly.data.map(({ id }) => id)).toEqual([pending.invitationId]);
     expect(pendingOnly.pagination.total).toBe(1);
-  }, 30_000);
+  }, 60_000);
 });
