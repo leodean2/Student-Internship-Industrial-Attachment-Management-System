@@ -31,6 +31,7 @@ const schema = z.object({
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   // Per-email password-reset request limit per hour (C2 decision). Default: 3.
   PASSWORD_RESET_EMAIL_LIMIT_PER_HOUR: z.coerce.number().int().min(1).max(100).default(3),
+  DASHBOARD_STARTING_SOON_DAYS: z.coerce.number().int().min(0).default(7),
   // Optional stable key for HMAC throttle-key hashing. Unset = random per-process key (correct for the in-memory store).
   THROTTLE_KEY_SECRET: z.string().min(32).optional(),
   R2_ACCOUNT_ID: optionalEnvValue,

@@ -18,6 +18,7 @@ describe("environment validation (fail fast at startup)", () => {
       APP_BASE_URL: "http://localhost:5173",
       EMAIL_VERIFY_FAILED_ATTEMPT_LIMIT: 10,
       EMAIL_VERIFY_WINDOW_MS: 900_000,
+      DASHBOARD_STARTING_SOON_DAYS: 7,
     });
     expect(env.R2_ACCOUNT_ID).toBeUndefined();
   });
@@ -66,6 +67,12 @@ describe("environment validation (fail fast at startup)", () => {
       EMAIL_VERIFY_FAILED_ATTEMPT_LIMIT: 5,
       EMAIL_VERIFY_WINDOW_MS: 3_600_000,
     });
+  });
+
+  it("allows a zero-day Admin dashboard warning window and rejects negative values", () => {
+    expect(loadEnv({ ...valid, DASHBOARD_STARTING_SOON_DAYS: "0" }).DASHBOARD_STARTING_SOON_DAYS).toBe(0);
+    expect(loadEnv({ ...valid, DASHBOARD_STARTING_SOON_DAYS: "14" }).DASHBOARD_STARTING_SOON_DAYS).toBe(14);
+    expect(() => loadEnv({ ...valid, DASHBOARD_STARTING_SOON_DAYS: "-1" })).toThrow(/DASHBOARD_STARTING_SOON_DAYS/);
   });
 
   it("requires an HTTPS application base URL in production", () => {

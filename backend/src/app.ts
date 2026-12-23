@@ -78,6 +78,8 @@ import { createSessionRouter } from "./modules/auth/session.routes";
 import type { CookieConfig } from "./modules/auth/session.config";
 import type { SessionService } from "./modules/auth/session.service";
 import type { TokenService } from "./modules/auth/token";
+import { createDashboardRouter } from "./modules/dashboard/dashboard.routes";
+import type { DashboardService } from "./modules/dashboard/dashboard.service";
 import { errorHandler, notFoundHandler } from "./shared/http/error-handler";
 import { requestContext, requestLogger } from "./shared/http/request-context";
 
@@ -129,6 +131,7 @@ export interface AppDeps {
   supervisionVisits?: SupervisionVisitService;
   documents?: DocumentService;
   documentAccess?: DocumentAccessService;
+  dashboards?: DashboardService;
   /** Reverse proxies in front of the API (Render: 1). 0 = ignore X-Forwarded-For. See TRUST_PROXY_HOPS. */
   trustProxyHops?: number;
 }
@@ -274,6 +277,9 @@ export function createApp(deps: AppDeps): Express {
   }
   if (deps.documentTypes) {
     api.use("/document-types", createDocumentTypeRouter(deps.documentTypes, authenticate));
+  }
+  if (deps.dashboards) {
+    api.use("/dashboards", createDashboardRouter(deps.dashboards, authenticate));
   }
   if (deps.documents && deps.documentAccess) {
     api.use(
