@@ -114,7 +114,7 @@ export class DocumentOrphanSweepService {
       fatalError = error;
       counts.itemsFailed += 1;
       this.deps.logger.error(
-        { error: describeError(error), jobRunId },
+        { error: describeError(error) },
         "document storage orphan sweep scan failed",
       );
     }
@@ -143,7 +143,7 @@ export class DocumentOrphanSweepService {
         },
       });
     });
-    this.deps.logger.info(result, "document storage orphan sweep finished");
+    this.deps.logger.info(counts, "document storage orphan sweep finished");
     if (fatalError !== undefined) throw fatalError;
     return result;
   }

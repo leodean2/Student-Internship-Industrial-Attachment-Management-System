@@ -108,7 +108,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       if (!prisma) return;
       await cleanupFixtures();
       await prisma.$disconnect();
-    });
+    }, 60_000);
 
     // ── Authorization ────────────────────────────────────────────────────────
 
