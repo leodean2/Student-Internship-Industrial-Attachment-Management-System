@@ -60,14 +60,15 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         },
       });
       await prisma.userRole.create({ data: { userId: id, role: "STUDENT" } });
+      const registrationSuffix = randomUUID().slice(0, 8).toUpperCase();
       await prisma.studentProfile.create({
         data: {
           id: profileId,
           userId: id,
-          registrationNumber: registrationStatus === "PENDING" ? `CIT-111-${String(userIds.length).padStart(3, "0")}/2099` : null,
+          registrationNumber: registrationStatus === "PENDING" ? `CIT-111-${registrationSuffix}/2099` : null,
           registrationStatus,
           registrationDepartmentCode: "CIT",
-          rejectedRegistrationNumber: registrationStatus === "REJECTED" ? `CIT-222-${String(userIds.length).padStart(3, "0")}/2099` : null,
+          rejectedRegistrationNumber: registrationStatus === "REJECTED" ? `CIT-222-${registrationSuffix}/2099` : null,
           registrationDecidedAt: registrationStatus === "REJECTED" ? new Date() : null,
           registrationDecidedByUserId: registrationStatus === "REJECTED" ? SYSTEM_USER_ID : null,
           registrationDecisionReason: registrationStatus === "REJECTED" ? "Not on roster" : null,
