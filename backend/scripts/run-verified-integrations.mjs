@@ -114,6 +114,7 @@ for (const name of [
   "RUN_DOCUMENT_INTEGRATION",
   "RUN_DOCUMENT_SWEEP_INTEGRATION",
   "RUN_DASHBOARD_INTEGRATION",
+  "RUN_CORRECTION_INTEGRATION",
 ]) {
   process.env[name] = "true";
 }

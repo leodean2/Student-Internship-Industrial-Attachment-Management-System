@@ -84,6 +84,8 @@ import { DocumentAccessService } from "./modules/document/document-access.servic
 import { R2ObjectStorage } from "./modules/document/document.storage";
 import { DashboardService } from "./modules/dashboard/dashboard.service";
 import { PrismaDashboardRepository } from "./modules/dashboard/dashboard.repository";
+import { CorrectionService } from "./modules/correction/correction.service";
+import { PrismaCorrectionRepository } from "./modules/correction/correction.repository";
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
@@ -322,6 +324,13 @@ const dashboards = new DashboardService({
   startingSoonDays: env.DASHBOARD_STARTING_SOON_DAYS,
 });
 
+const corrections = new CorrectionService({
+  repo: new PrismaCorrectionRepository(),
+  audit: new PrismaAuditRepository(),
+  notifications,
+  runTx: prismaTxRunner(prisma),
+});
+
 const documentStorage =
   env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET_NAME
     ? new R2ObjectStorage({
@@ -386,6 +395,7 @@ const app = createApp({
   weeklyLogAdmin,
   supervisionVisits,
   dashboards,
+  corrections,
   documents,
   documentAccess,
   trustProxyHops: env.TRUST_PROXY_HOPS,

@@ -80,6 +80,8 @@ import type { SessionService } from "./modules/auth/session.service";
 import type { TokenService } from "./modules/auth/token";
 import { createDashboardRouter } from "./modules/dashboard/dashboard.routes";
 import type { DashboardService } from "./modules/dashboard/dashboard.service";
+import { createCorrectionRouter } from "./modules/correction/correction.routes";
+import type { CorrectionService } from "./modules/correction/correction.service";
 import { errorHandler, notFoundHandler } from "./shared/http/error-handler";
 import { requestContext, requestLogger } from "./shared/http/request-context";
 
@@ -132,6 +134,7 @@ export interface AppDeps {
   documents?: DocumentService;
   documentAccess?: DocumentAccessService;
   dashboards?: DashboardService;
+  corrections?: CorrectionService;
   /** Reverse proxies in front of the API (Render: 1). 0 = ignore X-Forwarded-For. See TRUST_PROXY_HOPS. */
   trustProxyHops?: number;
 }
@@ -280,6 +283,9 @@ export function createApp(deps: AppDeps): Express {
   }
   if (deps.dashboards) {
     api.use("/dashboards", createDashboardRouter(deps.dashboards, authenticate));
+  }
+  if (deps.corrections) {
+    api.use("/admin/corrections", createCorrectionRouter(deps.corrections, authenticate, requireRole("ADMIN")));
   }
   if (deps.documents && deps.documentAccess) {
     api.use(

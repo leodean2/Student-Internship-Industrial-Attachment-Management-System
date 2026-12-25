@@ -130,6 +130,21 @@ export const NOTIFICATION_EVENTS = {
     entityType: "Attachment",
     requiresDedupeKey: true,
   },
+  ATTACHMENT_DATES_CORRECTED: {
+    title: "Attachment dates corrected",
+    message: "An administrator corrected the start or end date of this attachment.",
+    entityType: "Attachment",
+  },
+  ORGANIZATION_SUPERVISOR_ASSIGNED: {
+    title: "Attachment assigned to you",
+    message: "An administrator assigned you as the organization supervisor for an attachment.",
+    entityType: "Attachment",
+  },
+  ORGANIZATION_SUPERVISOR_REMOVED: {
+    title: "Attachment reassigned",
+    message: "An administrator assigned this attachment to a different organization supervisor.",
+    entityType: "Attachment",
+  },
   ATTACHMENT_BLOCKED_NO_SUPERVISOR: {
     title: "Attachment cannot start",
     message: "An attachment is past its start date but has no University Supervisor assigned.",
