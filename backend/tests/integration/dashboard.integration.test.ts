@@ -29,6 +29,7 @@ describe.skipIf(!connectionString || !enabled || !disposable)("dashboards on Pos
   const studentIds: string[] = [];
   const applicationIds: string[] = [];
   const attachmentIds: string[] = [];
+  const finalEvaluationIds: string[] = [];
   const weeklyLogIds: string[] = [];
   const visitIds: string[] = [];
   const terminationCategoryIds: string[] = [];
@@ -298,6 +299,11 @@ describe.skipIf(!connectionString || !enabled || !disposable)("dashboards on Pos
     await prisma.terminationRecord.deleteMany({ where: { id: { in: terminationRecordIds } } });
     await prisma.terminationReasonCategory.deleteMany({ where: { id: { in: terminationCategoryIds } } });
     await prisma.emailOutbox.deleteMany({ where: { id: { in: outboxIds } } });
+    await prisma.finalEvaluation.updateMany({
+      where: { id: { in: finalEvaluationIds } },
+      data: { supersededByFinalEvaluationId: null },
+    });
+    await prisma.finalEvaluation.deleteMany({ where: { id: { in: finalEvaluationIds } } });
     await prisma.attachment.deleteMany({ where: { id: { in: attachmentIds } } });
     await prisma.attachmentApplication.deleteMany({ where: { id: { in: applicationIds } } });
     await prisma.documentTypeConfig.deleteMany({ where: { id: { in: documentTypeIds } } });
@@ -443,6 +449,77 @@ describe.skipIf(!connectionString || !enabled || !disposable)("dashboards on Pos
     await createVisit(otherAttachmentId);
 
     expect(await service.student(studentActor)).toEqual(beforeOtherStudent);
+  }, 60_000);
+
+  it("exposes a final evaluation only while its current version is finalized", async () => {
+    const today = await utcToday();
+    const attachmentId = await createUnassignedAttachment("final-evaluation-privacy", addDays(today, -30), {
+      status: "COMPLETION_PENDING",
+      universitySupervisorId,
+      endDate: addDays(today, -1),
+    });
+    const student = fixtures.get("final-evaluation-privacy")!;
+    const studentActor: ActorContext = {
+      userId: student.studentUserId,
+      status: "ACTIVE",
+      roles: new Set(["STUDENT"]),
+      profileIds: { student: student.studentId, organizationSupervisor: [] },
+    };
+    const service = new DashboardService({
+      repo: new PrismaDashboardRepository(),
+      runTx: prismaTxRunner(prisma, { maxWait: 30_000, timeout: 60_000 }),
+      startingSoonDays: 7,
+    });
+    const draftId = randomUUID();
+    finalEvaluationIds.push(draftId);
+    await prisma.finalEvaluation.create({
+      data: {
+        id: draftId,
+        attachmentId,
+        universitySupervisorId: universitySupervisorUserId,
+        status: "DRAFT",
+      },
+    });
+    expect((await service.student(studentActor)).finalEvaluationAvailable).toBe(false);
+
+    await prisma.finalEvaluation.update({
+      where: { id: draftId },
+      data: {
+        status: "FINALIZED",
+        overallScore: 80,
+        outcome: "SATISFACTORY",
+        finalizedAt: new Date(),
+      },
+    });
+    await prisma.attachment.update({
+      where: { id: attachmentId },
+      data: { status: "COMPLETED", outcome: "SATISFACTORY" },
+    });
+    expect((await service.student(studentActor)).finalEvaluationAvailable).toBe(true);
+
+    const reopenedDraftId = randomUUID();
+    finalEvaluationIds.push(reopenedDraftId);
+    await prisma.finalEvaluation.update({
+      where: { id: draftId },
+      data: { supersededAt: new Date() },
+    });
+    await prisma.finalEvaluation.create({
+      data: {
+        id: reopenedDraftId,
+        attachmentId,
+        universitySupervisorId: universitySupervisorUserId,
+        status: "DRAFT",
+      },
+    });
+    await prisma.finalEvaluation.update({
+      where: { id: draftId },
+      data: { supersededByFinalEvaluationId: reopenedDraftId },
+    });
+    await prisma.attachment.update({
+      where: { id: attachmentId },
+      data: { status: "COMPLETION_PENDING", outcome: null },
+    });
+    expect((await service.student(studentActor)).finalEvaluationAvailable).toBe(false);
   }, 60_000);
 
   it("scopes University Supervisor and Organization Supervisor queues to their assignments", async () => {
