@@ -147,9 +147,12 @@ async function send(method: string, path: string, options: RequestOptions, token
 
 async function toApiError(response: Response): Promise<ApiError> {
   const body: unknown = await response.json().catch(() => null);
-  const record = typeof body === "object" && body !== null
+  const bodyRecord = typeof body === "object" && body !== null
     ? (body as Record<string, unknown>)
     : {};
+  const record = typeof bodyRecord.error === "object" && bodyRecord.error !== null
+    ? (bodyRecord.error as Record<string, unknown>)
+    : bodyRecord;
   const retryHeader = response.headers.get("Retry-After");
   const retry = retryHeader === null ? NaN : Number(retryHeader);
   return new ApiError(

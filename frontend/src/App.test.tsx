@@ -43,7 +43,7 @@ function dashboardResponse() {
 
 function appFetch(loginCalls = 1) {
   let loginCount = 0;
-  return vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+  return vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes("/auth/login")) {
       loginCount += 1;

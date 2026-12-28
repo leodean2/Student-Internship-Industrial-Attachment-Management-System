@@ -89,11 +89,11 @@ describe("api", () => {
     const unsubscribe = session.onExpired(expired);
     session.setToken("old");
     fetchMock
-      .mockResolvedValueOnce(json(401, {
+      .mockResolvedValueOnce(json(401, { error: {
         code: "UNAUTHENTICATED",
         message: "Sign in again.",
         requestId: "r1",
-      }))
+      } }))
       .mockResolvedValueOnce(json(401));
     await expect(api("GET", "/api/v1/things")).rejects.toMatchObject({
       status: 401,
@@ -116,15 +116,19 @@ describe("api", () => {
 
   it("maps error bodies and Retry-After", async () => {
     session.setToken("tok");
-    fetchMock.mockResolvedValueOnce(json(429, {
+    fetchMock.mockResolvedValueOnce(json(429, { error: {
       code: "RATE_LIMITED",
       message: "Slow down.",
-    }, { "Retry-After": "30" }));
+      requestId: "r2",
+      details: [{ path: "item", message: "Too many requests." }],
+    } }, { "Retry-After": "30" }));
     await expect(api("GET", "/api/v1/things")).rejects.toMatchObject({
       status: 429,
       code: "RATE_LIMITED",
       message: "Slow down.",
+      requestId: "r2",
       retryAfterSeconds: 30,
+      details: [{ path: "item", message: "Too many requests." }],
     });
   });
 
