@@ -50,7 +50,7 @@ export function LoginPage({ onLogin }: { onLogin: (accessToken: string) => void 
     }
 
     onLogin(result.data.accessToken);
-    navigate("/home");
+    navigate("/app");
   }
 
   return (
