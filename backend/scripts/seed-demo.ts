@@ -147,6 +147,7 @@ async function main(): Promise<void> {
           id: randomUUID(),
           userId: pending.id,
           registrationDepartmentCode: "CIT",
+          registrationNumber: "CIT-221-299/2026",
           registrationStatus: "PENDING",
         },
       });
@@ -188,7 +189,7 @@ async function main(): Promise<void> {
         update: {},
         create: { id: 1, periodLengthDays: 7, submissionDeadlineOffsetDays: 7, updatedByUserId: admin.id },
       });
-    });
+    }, { maxWait: 15_000, timeout: 60_000 });
 
     const emails = [
       "demo.admin@example.test",
