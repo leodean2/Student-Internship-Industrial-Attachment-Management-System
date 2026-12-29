@@ -9,10 +9,16 @@ import { AppLayout } from "./layouts/AppLayout";
 import { AcceptInvitationPage } from "./pages/AcceptInvitationPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { queryClient } from "./query/queryClient";
+import { StudentLayout } from "./features/student/StudentLayout";
+import { ProfilePage } from "./features/student/ProfilePage";
+import { ApplicationsListPage } from "./features/student/ApplicationsListPage";
+import { NewApplicationPage } from "./features/student/NewApplicationPage";
+import { ApplicationDetailPage } from "./features/student/ApplicationDetailPage";
 
 function AppRoutes() {
   const auth = useAuth();
@@ -23,6 +29,7 @@ function AppRoutes() {
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
+      <Route path="/register" element={<RegisterPage />} />
       <Route path="/login" element={<LoginPage onLogin={(token) => void auth.signIn(token)} />} />
 
       <Route path="/app" element={<RequireAuth />}>
@@ -30,7 +37,13 @@ function AppRoutes() {
           <Route index element={<RoleRedirect />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route element={<RequireRole role="STUDENT" />}>
-            <Route path="student" element={<DashboardPage endpoint="student" title="Student dashboard" />} />
+            <Route path="student" element={<StudentLayout />}>
+              <Route index element={<DashboardPage endpoint="student" title="Student dashboard" />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="applications" element={<ApplicationsListPage />} />
+              <Route path="applications/new" element={<NewApplicationPage />} />
+              <Route path="applications/:id" element={<ApplicationDetailPage />} />
+            </Route>
           </Route>
           <Route element={<RequireRole role="UNIVERSITY_SUPERVISOR" />}>
             <Route path="university" element={<DashboardPage endpoint="university" title="University Supervisor dashboard" />} />

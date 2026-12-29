@@ -82,6 +82,8 @@ import { createDashboardRouter } from "./modules/dashboard/dashboard.routes";
 import type { DashboardService } from "./modules/dashboard/dashboard.service";
 import { createCorrectionRouter } from "./modules/correction/correction.routes";
 import type { CorrectionService } from "./modules/correction/correction.service";
+import { createLookupRouter } from "./modules/lookup/lookup.routes";
+import type { LookupService } from "./modules/lookup/lookup.service";
 import { errorHandler, notFoundHandler } from "./shared/http/error-handler";
 import { requestContext, requestLogger } from "./shared/http/request-context";
 
@@ -135,6 +137,7 @@ export interface AppDeps {
   documentAccess?: DocumentAccessService;
   dashboards?: DashboardService;
   corrections?: CorrectionService;
+  lookups?: LookupService;
   /** Reverse proxies in front of the API (Render: 1). 0 = ignore X-Forwarded-For. See TRUST_PROXY_HOPS. */
   trustProxyHops?: number;
 }
@@ -165,7 +168,7 @@ export function createApp(deps: AppDeps): Express {
   api.get("/health", (_req, res) => {
     res.json({ status: "ok" });
   });
-  api.use("/auth", createAuthRouter(authenticate));
+  api.use("/auth", createAuthRouter(authenticate, deps.actors));
   api.use("/auth", createSessionRouter({ sessions: deps.sessions, cookie: deps.cookie, corsOrigins: deps.corsOrigins }));
   if (deps.login) {
     api.use("/auth", createLoginRouter({ login: deps.login, cookie: deps.cookie, corsOrigins: deps.corsOrigins }));
@@ -286,6 +289,9 @@ export function createApp(deps: AppDeps): Express {
   }
   if (deps.corrections) {
     api.use("/admin/corrections", createCorrectionRouter(deps.corrections, authenticate, requireRole("ADMIN")));
+  }
+  if (deps.lookups) {
+    api.use("/lookups", createLookupRouter(deps.lookups, authenticate, requireRole));
   }
   if (deps.documents && deps.documentAccess) {
     api.use(

@@ -194,6 +194,22 @@ orphans. It rechecks each storage key against `document_versions` immediately be
 records a `document-orphan-sweep` job run, and stores counts only in its audit event. The sweep
 prefix and ages are validated programmatic options for tests; the CLI does not expose overrides.
 
+## Demo seed
+
+The demo seed is deliberately guarded and never runs against production:
+
+```bash
+DEMO_SEED_CONFIRM=yes \
+DEMO_SEED_ALLOWED_DATABASES=test_db,demo_db \
+DEMO_PASSWORD='...' \
+npm run seed:demo -- --dry-run
+```
+
+Remove `--dry-run` only after the guards confirm `NODE_ENV` is not `production` and `DATABASE_URL`
+names an explicitly allow-listed disposable database. `DEMO_PASSWORD` is never printed or logged.
+The seed is idempotent by email and creates the demo users, organization, registration reviewer,
+criteria, document types, termination reasons, and reporting schedule for frontend demonstrations.
+
 ## Tests
 
 ```bash

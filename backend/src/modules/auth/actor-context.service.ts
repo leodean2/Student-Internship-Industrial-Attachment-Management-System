@@ -37,4 +37,11 @@ export class ActorContextService {
       },
     };
   }
+
+  /** Returns the name and email for the authenticated user (for the /me endpoint). */
+  async me(userId: string, tx?: Tx): Promise<{ name: string; email: string }> {
+    const user = await this.repo.findUserBasicById(userId, tx);
+    if (!user) throw Errors.unauthenticated();
+    return { name: user.name, email: user.email };
+  }
 }

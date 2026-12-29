@@ -19,6 +19,11 @@ export class FakeAuthRepository implements AuthRepository {
     const u = this.users.get(userId);
     return u ? structuredClone(u) : null;
   }
+  async findUserBasicById(userId: string): Promise<{ id: string; name: string; email: string } | null> {
+    const u = this.users.get(userId);
+    if (!u) return null;
+    return { id: u.id, name: "Test User", email: `${u.id}@example.test` };
+  }
   put(partial: Partial<ActorRecord> & { id: string }): ActorRecord {
     const rec: ActorRecord = {
       status: "ACTIVE",

@@ -18,6 +18,7 @@
     "lifecycle:attachments": "node dist/modules/attachment-lifecycle/lifecycle.script.js",
     "sweep:document-storage": "node dist/modules/document-orphan-sweep/orphan-sweep.script.js",
     "seed:evaluation-criteria": "tsx scripts/seed-evaluation-criteria.ts",
+    "seed:demo": "tsx scripts/seed-demo.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mts",

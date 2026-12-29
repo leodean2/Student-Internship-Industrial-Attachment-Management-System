@@ -86,6 +86,8 @@ import { DashboardService } from "./modules/dashboard/dashboard.service";
 import { PrismaDashboardRepository } from "./modules/dashboard/dashboard.repository";
 import { CorrectionService } from "./modules/correction/correction.service";
 import { PrismaCorrectionRepository } from "./modules/correction/correction.repository";
+import { LookupService } from "./modules/lookup/lookup.service";
+import { PrismaLookupRepository } from "./modules/lookup/lookup.repository";
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
@@ -331,6 +333,8 @@ const corrections = new CorrectionService({
   runTx: prismaTxRunner(prisma),
 });
 
+const lookups = new LookupService({ repo: new PrismaLookupRepository(), runTx: prismaTxRunner(prisma) });
+
 const documentStorage =
   env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET_NAME
     ? new R2ObjectStorage({
@@ -396,6 +400,7 @@ const app = createApp({
   supervisionVisits,
   dashboards,
   corrections,
+  lookups,
   documents,
   documentAccess,
   trustProxyHops: env.TRUST_PROXY_HOPS,

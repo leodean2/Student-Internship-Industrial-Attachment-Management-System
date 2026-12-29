@@ -80,6 +80,7 @@ export function LoginPage({ onLogin }: { onLogin: (accessToken: string) => void 
       </form>
       <p className="hint">New students can sign in once their department has confirmed their registration.</p>
       {status === "failed" && <p role="alert" className="error">{SIGN_IN_FAILURE_MESSAGE}</p>}
+      <p><Link to="/register">Create a student account</Link></p>
       <p><Link to="/forgot-password">Forgot your password?</Link></p>
     </Page>
   );

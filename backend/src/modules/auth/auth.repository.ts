@@ -11,9 +11,17 @@ export interface ActorRecord {
   organizationSupervisorProfiles: { id: string; organizationId: string }[];
 }
 
+export interface UserBasic {
+  id: string;
+  name: string;
+  email: string;
+}
+
 export interface AuthRepository {
   /** Returns null when no such user exists. Contains NO authorization decisions (#50). */
   findActorRecordById(userId: string, tx?: Prisma.TransactionClient): Promise<ActorRecord | null>;
+  /** Returns name and email for the /me endpoint. Returns null when no such user exists. */
+  findUserBasicById(userId: string, tx?: Prisma.TransactionClient): Promise<UserBasic | null>;
 }
 
 export class PrismaAuthRepository implements AuthRepository {
@@ -42,5 +50,13 @@ export class PrismaAuthRepository implements AuthRepository {
       adminProfileId: user.adminProfile?.id ?? null,
       organizationSupervisorProfiles: user.organizationSupervisorProfiles,
     };
+  }
+
+  async findUserBasicById(userId: string, tx?: Prisma.TransactionClient): Promise<UserBasic | null> {
+    const user = await (tx ?? this.db).user.findUnique({
+      where: { id: userId },
+      select: { id: true, name: true, email: true },
+    });
+    return user ?? null;
   }
 }
