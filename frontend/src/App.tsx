@@ -19,6 +19,15 @@ import { ProfilePage } from "./features/student/ProfilePage";
 import { ApplicationsListPage } from "./features/student/ApplicationsListPage";
 import { NewApplicationPage } from "./features/student/NewApplicationPage";
 import { ApplicationDetailPage } from "./features/student/ApplicationDetailPage";
+import { OrganizationLayout } from "./features/organization/OrganizationLayout";
+import { OrgApplicationsPage } from "./features/organization/OrgApplicationsPage";
+import { OrgApplicationDetailPage } from "./features/organization/OrgApplicationDetailPage";
+import { AdminLayout } from "./features/admin/AdminLayout";
+import { AdminApplicationsPage } from "./features/admin/AdminApplicationsPage";
+import { AdminApplicationDetailPage } from "./features/admin/AdminApplicationDetailPage";
+import { AdminNewApplicationPage } from "./features/admin/AdminNewApplicationPage";
+import { AdminAttachmentsPage } from "./features/admin/AdminAttachmentsPage";
+import { AdminAttachmentDetailPage } from "./features/admin/AdminAttachmentDetailPage";
 
 function AppRoutes() {
   const auth = useAuth();
@@ -49,10 +58,21 @@ function AppRoutes() {
             <Route path="university" element={<DashboardPage endpoint="university" title="University Supervisor dashboard" />} />
           </Route>
           <Route element={<RequireRole role="ORGANIZATION_SUPERVISOR" />}>
-            <Route path="organization" element={<DashboardPage endpoint="organization" title="Organization Supervisor dashboard" />} />
+            <Route path="organization" element={<OrganizationLayout />}>
+              <Route index element={<DashboardPage endpoint="organization" title="Organization Supervisor dashboard" />} />
+              <Route path="applications" element={<OrgApplicationsPage />} />
+              <Route path="applications/:id" element={<OrgApplicationDetailPage />} />
+            </Route>
           </Route>
           <Route element={<RequireRole role="ADMIN" />}>
-            <Route path="admin" element={<DashboardPage endpoint="admin" title="Admin dashboard" />} />
+            <Route path="admin" element={<AdminLayout />}>
+              <Route index element={<DashboardPage endpoint="admin" title="Admin dashboard" />} />
+              <Route path="applications" element={<AdminApplicationsPage />} />
+              <Route path="applications/new" element={<AdminNewApplicationPage />} />
+              <Route path="applications/:id" element={<AdminApplicationDetailPage />} />
+              <Route path="attachments" element={<AdminAttachmentsPage />} />
+              <Route path="attachments/:id" element={<AdminAttachmentDetailPage />} />
+            </Route>
           </Route>
         </Route>
       </Route>
