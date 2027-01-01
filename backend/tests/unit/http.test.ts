@@ -84,6 +84,8 @@ describe("authentication via GET /api/v1/auth/me (Decision #51)", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       userId: "stu",
+      email: "stu@example.test",
+      name: "Test User",
       status: "ACTIVE",
       roles: ["STUDENT"],
       profileIds: { student: "sp1", organizationSupervisor: [] },

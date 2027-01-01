@@ -146,6 +146,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
     afterEach(restoreBaselineCriteria);
     afterAll(async () => {
       if (!prisma) return;
+      await restoreBaselineCriteria();
       await cleanupFixtures();
       await prisma.$disconnect();
     });

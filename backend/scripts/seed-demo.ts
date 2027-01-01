@@ -7,6 +7,7 @@ import { prismaTxRunner } from "../src/infrastructure/transaction";
 import { hashPassword } from "../src/modules/auth/password";
 import { seedEvaluationCriteria } from "../src/modules/evaluation-criterion/evaluation-criteria.seed";
 import { validateDemoSeedGuard } from "./seed-demo.guard";
+import { removeDemoSeed } from "./seed-demo.remove";
 import { resolve } from "node:path";
 
 config({ path: resolve(process.cwd(), ".env") });
@@ -25,10 +26,13 @@ async function ensureUser(
 }
 
 async function main(): Promise<void> {
-  const guardError = validateDemoSeedGuard(process.env);
+  const remove = process.argv.includes("--remove");
+  const guardError = validateDemoSeedGuard(process.env, remove ? "remove" : "seed");
   if (guardError) throw new Error(guardError);
   const dryRun = process.argv.includes("--dry-run");
-  if (dryRun) {
+  const confirmRemove = process.argv.includes("--confirm-remove");
+  if (confirmRemove && !remove) throw new Error("--confirm-remove requires --remove.");
+  if (dryRun && !remove) {
     for (const email of [
       "demo.admin@example.test",
       "demo.university@example.test",
@@ -40,9 +44,32 @@ async function main(): Promise<void> {
     ]) console.log(email);
     return;
   }
-  const passwordHash = await hashPassword(process.env.DEMO_PASSWORD!);
   const db = createPrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
   try {
+    if (remove) {
+      const commit = confirmRemove && !dryRun;
+      await db.$transaction(async (tx) => {
+        const counts = await removeDemoSeed(tx, commit);
+        console.log(
+          `Demo removal dry-run count: ${counts.users} users, ${counts.roles} roles, ${counts.profiles} profiles, ` +
+          `${counts.organization} organization(s), ${counts.reviewer} reviewer(s), ` +
+          `${counts.documentTypes} document type(s), ${counts.terminationReasons} termination reason(s), ` +
+          `${counts.reportingSchedule} reporting schedule row(s), ${counts.applications} application(s), ` +
+          `${counts.attachments} attachment(s), ${counts.documents} document(s)/${counts.documentVersions} version(s), ` +
+          `${counts.weeklyLogs} weekly log(s)/${counts.weeklyLogVersions} version(s), ` +
+          `${counts.supervisionVisits} visit(s), ${counts.terminationRecords} termination record(s), ` +
+          `${counts.industryEvaluations} industry evaluation(s)/${counts.industryEvaluationRatings} rating(s)/` +
+          `${counts.industryEvaluationVersions} version(s), ` +
+          `${counts.finalEvaluations} final evaluation(s)/${counts.finalEvaluationRatings} rating(s), ` +
+          `${counts.refreshTokens} refresh token(s), ${counts.passwordResetTokens + counts.emailVerificationTokens} account token(s), ` +
+          `${counts.notifications} notification(s), ${counts.auditLogs} audit record(s).`,
+        );
+        if (!commit) console.log("Preview only; pass --confirm-remove to delete these rows.");
+      }, { maxWait: 15_000, timeout: 60_000, isolationLevel: "Serializable" });
+      if (commit) console.log("Confirmed demo rows removed.");
+      return;
+    }
+    const passwordHash = await hashPassword(process.env.DEMO_PASSWORD!);
     await seedEvaluationCriteria(prismaTxRunner(db), { commit: true });
     await db.$transaction(async (tx) => {
       const admin = await ensureUser(tx, "demo.admin@example.test", "Demo Admin", passwordHash);

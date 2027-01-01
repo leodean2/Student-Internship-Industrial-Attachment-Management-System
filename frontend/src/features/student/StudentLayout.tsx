@@ -7,6 +7,7 @@ export function StudentLayout() {
         <NavLink end to="/app/student">Dashboard</NavLink>
         <NavLink to="/app/student/profile">Profile</NavLink>
         <NavLink to="/app/student/applications">Applications</NavLink>
+        <NavLink to="/app/student/attachments">Attachments & logs</NavLink>
       </nav>
       <Outlet />
     </div>

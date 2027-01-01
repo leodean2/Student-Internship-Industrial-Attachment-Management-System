@@ -196,19 +196,33 @@ prefix and ages are validated programmatic options for tests; the CLI does not e
 
 ## Demo seed
 
-The demo seed is deliberately guarded and never runs against production:
+The demo seed is deliberately guarded. New demo data belongs in a separate disposable demo database
+or dedicated demo branch; never seed into `test_db` or another shared/test database:
 
 ```bash
 DEMO_SEED_CONFIRM=yes \
-DEMO_SEED_ALLOWED_DATABASES=test_db,demo_db \
+DEMO_SEED_ALLOWED_DATABASES=demo_db \
 DEMO_PASSWORD='...' \
 npm run seed:demo -- --dry-run
 ```
 
-Remove `--dry-run` only after the guards confirm `NODE_ENV` is not `production` and `DATABASE_URL`
-names an explicitly allow-listed disposable database. `DEMO_PASSWORD` is never printed or logged.
-The seed is idempotent by email and creates the demo users, organization, registration reviewer,
-criteria, document types, termination reasons, and reporting schedule for frontend demonstrations.
+Use a dedicated `demo_db` name in the allow-list, and remove `--dry-run` only after the guards confirm
+`NODE_ENV` is not `production` and `DATABASE_URL` names that allow-listed database. The seed is
+idempotent by email and creates demo users, an organization, a registration reviewer, document types,
+termination reasons, and a reporting schedule for frontend demonstrations. Shared evaluation criteria
+are seeded but are not demo-owned and are not removed.
+
+Removal first validates the exact seeded identities and checks related records for cross-owned or
+ambiguous references. `--remove` prints the dry-run counts and does not delete anything; only add
+`--confirm-remove` after reviewing those counts to perform deletion. Removal keeps the production,
+confirmation, and allow-list guards, and is allowed on the explicitly allow-listed `test_db` for
+legacy demo cleanup. For example, set `DEMO_SEED_ALLOWED_DATABASES=test_db` and
+`DEMO_SEED_CONFIRM=yes`, then run `npm run seed:demo -- --remove`; add `--confirm-remove` only after
+reviewing the preview. It does not need `DEMO_PASSWORD`; the seed still requires it. Passwords are
+never printed or logged. Removal includes demo-owned sessions/tokens, notifications/audits, and
+applications (plus their owned dependent rows); cross-owned or ambiguous references stop the whole
+transaction. Document-version rows are removed transactionally; stored object bytes are left for the
+existing document-orphan sweep rather than deleted by this database script.
 
 ## Tests
 

@@ -84,6 +84,8 @@ import { createCorrectionRouter } from "./modules/correction/correction.routes";
 import type { CorrectionService } from "./modules/correction/correction.service";
 import { createLookupRouter } from "./modules/lookup/lookup.routes";
 import type { LookupService } from "./modules/lookup/lookup.service";
+import { createSupervisorAttachmentRouter } from "./modules/supervisor-attachment/supervisor-attachment.routes";
+import type { SupervisorAttachmentService } from "./modules/supervisor-attachment/supervisor-attachment.service";
 import { errorHandler, notFoundHandler } from "./shared/http/error-handler";
 import { requestContext, requestLogger } from "./shared/http/request-context";
 
@@ -138,6 +140,7 @@ export interface AppDeps {
   dashboards?: DashboardService;
   corrections?: CorrectionService;
   lookups?: LookupService;
+  supervisorAttachments?: SupervisorAttachmentService;
   /** Reverse proxies in front of the API (Render: 1). 0 = ignore X-Forwarded-For. See TRUST_PROXY_HOPS. */
   trustProxyHops?: number;
 }
@@ -358,6 +361,26 @@ export function createApp(deps: AppDeps): Express {
     api.use(
       "/supervision-visits",
       createSupervisionVisitStudentRouter(deps.supervisionVisits, authenticate),
+    );
+  }
+  if (deps.supervisorAttachments) {
+    api.use(
+      "/university/attachments",
+      createSupervisorAttachmentRouter(
+        deps.supervisorAttachments,
+        authenticate,
+        requireRole("UNIVERSITY_SUPERVISOR"),
+        "university",
+      ),
+    );
+    api.use(
+      "/organization-supervisor/attachments",
+      createSupervisorAttachmentRouter(
+        deps.supervisorAttachments,
+        authenticate,
+        requireRole("ORGANIZATION_SUPERVISOR"),
+        "organization",
+      ),
     );
   }
   app.use("/api/v1", api); // #55: version prefix only, no versioning scheme

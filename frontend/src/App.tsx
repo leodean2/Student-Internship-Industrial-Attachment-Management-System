@@ -28,6 +28,18 @@ import { AdminApplicationDetailPage } from "./features/admin/AdminApplicationDet
 import { AdminNewApplicationPage } from "./features/admin/AdminNewApplicationPage";
 import { AdminAttachmentsPage } from "./features/admin/AdminAttachmentsPage";
 import { AdminAttachmentDetailPage } from "./features/admin/AdminAttachmentDetailPage";
+import { AttachmentsPage as StudentAttachmentsPage } from "./features/student/AttachmentsPage";
+import { AttachmentDetailPage as StudentAttachmentDetailPage } from "./features/student/AttachmentDetailPage";
+import { LogEditorPage } from "./features/student/LogEditorPage";
+import { UniversityLayout } from "./features/university/UniversityLayout";
+import { UniversityAttachmentsPage } from "./features/university/UniversityAttachmentsPage";
+import { UniversityAttachmentDetailPage } from "./features/university/UniversityAttachmentDetailPage";
+import { UniversityLogQueuePage } from "./features/university/UniversityLogQueuePage";
+import { UniversityLogReviewPage } from "./features/university/UniversityLogReviewPage";
+import { OrganizationAttachmentsPage } from "./features/organization/OrganizationAttachmentsPage";
+import { OrganizationAttachmentDetailPage } from "./features/organization/OrganizationAttachmentDetailPage";
+import { OrganizationLogVerificationPage } from "./features/organization/OrganizationLogVerificationPage";
+import { OrganizationLogDetailPage } from "./features/organization/OrganizationLogDetailPage";
 
 function AppRoutes() {
   const auth = useAuth();
@@ -52,16 +64,32 @@ function AppRoutes() {
               <Route path="applications" element={<ApplicationsListPage />} />
               <Route path="applications/new" element={<NewApplicationPage />} />
               <Route path="applications/:id" element={<ApplicationDetailPage />} />
+              <Route path="attachments" element={<StudentAttachmentsPage />} />
+              <Route path="attachments/:id" element={<StudentAttachmentDetailPage />} />
+              <Route path="attachments/:id/logs/:period" element={<LogEditorPage />} />
+              <Route path="attachments/:id/log/:period" element={<LogEditorPage />} />
             </Route>
           </Route>
           <Route element={<RequireRole role="UNIVERSITY_SUPERVISOR" />}>
-            <Route path="university" element={<DashboardPage endpoint="university" title="University Supervisor dashboard" />} />
+            <Route path="university" element={<UniversityLayout />}>
+              <Route index element={<DashboardPage endpoint="university" title="University Supervisor dashboard" />} />
+              <Route path="attachments" element={<UniversityAttachmentsPage />} />
+              <Route path="attachments/:id" element={<UniversityAttachmentDetailPage />} />
+              <Route path="logs" element={<UniversityLogQueuePage />} />
+              <Route path="logs/:id/:period" element={<UniversityLogReviewPage />} />
+              <Route path="log-review" element={<UniversityLogQueuePage />} />
+              <Route path="log-review/:id/:period" element={<UniversityLogReviewPage />} />
+            </Route>
           </Route>
           <Route element={<RequireRole role="ORGANIZATION_SUPERVISOR" />}>
             <Route path="organization" element={<OrganizationLayout />}>
               <Route index element={<DashboardPage endpoint="organization" title="Organization Supervisor dashboard" />} />
               <Route path="applications" element={<OrgApplicationsPage />} />
               <Route path="applications/:id" element={<OrgApplicationDetailPage />} />
+              <Route path="attachments" element={<OrganizationAttachmentsPage />} />
+              <Route path="attachments/:id" element={<OrganizationAttachmentDetailPage />} />
+              <Route path="log-verification" element={<OrganizationLogVerificationPage />} />
+              <Route path="log-verification/:id/:period" element={<OrganizationLogDetailPage />} />
             </Route>
           </Route>
           <Route element={<RequireRole role="ADMIN" />}>
