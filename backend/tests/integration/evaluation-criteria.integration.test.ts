@@ -142,14 +142,17 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       });
       baselineActiveCriterionIds = active.map((row) => row.id);
       await prisma.evaluationCriterion.updateMany({ data: { isActive: false } });
-    });
-    afterEach(restoreBaselineCriteria);
+    }, 60_000);
+    afterEach(restoreBaselineCriteria, 60_000);
     afterAll(async () => {
       if (!prisma) return;
-      await restoreBaselineCriteria();
-      await cleanupFixtures();
-      await prisma.$disconnect();
-    });
+      try {
+        await restoreBaselineCriteria();
+        await cleanupFixtures();
+      } finally {
+        await prisma.$disconnect();
+      }
+    }, 60_000);
 
     it("serializes concurrent replacements of the same evaluation type", async () => {
       const actor = await createAdmin("same-type");

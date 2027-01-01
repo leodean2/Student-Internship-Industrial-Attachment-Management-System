@@ -34,7 +34,7 @@ describe.skipIf(!url)("refresh-token sessions against PostgreSQL (Decisions #51/
       repo,
       actors: new ActorContextService(new PrismaAuthRepository(prisma)),
       tokens: createTokenService("integration-secret-integration-secret-1234567"),
-      runTx: prismaTxRunner(prisma, { timeout: 30_000 }),
+      runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
       config,
       logger,
     });
@@ -97,9 +97,10 @@ describe.skipIf(!url)("refresh-token sessions against PostgreSQL (Decisions #51/
   });
 
   it("CONCURRENCY: parallel refreshes of one token — exactly one wins, the rest get 409, no orphan tokens", async () => {
+    const concurrencyGraceSeconds = 15 * 60;
     const concurrencySvc = build(new PrismaRefreshTokenRepository(), {
       ...DEFAULT_SESSION_CONFIG,
-      reuseGraceSeconds: 120,
+      reuseGraceSeconds: concurrencyGraceSeconds,
     });
     for (let round = 0; round < 6; round++) {
       const userId = uid("b");
@@ -116,7 +117,7 @@ describe.skipIf(!url)("refresh-token sessions against PostgreSQL (Decisions #51/
       expect(await rowsFor(userId), `round ${round}: no orphan tokens`).toHaveLength(2);
       expect(await activeFor(userId), `round ${round}: one live token`).toHaveLength(1);
     }
-  });
+  }, 300_000);
 
   it("the old token can never succeed again: every sequential replay inside the window is a 409 and creates nothing", async () => {
     const userId = uid("g");

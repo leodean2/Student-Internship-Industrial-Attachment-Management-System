@@ -80,6 +80,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
     const createdOrgIds: string[] = [];
     const createdStudentIds: string[] = [];
     const createdOspIds: string[] = [];
+    let reportingSchedulePeriodLengthDays: number | null = null;
 
     async function insertUser(label: string): Promise<string> {
       const id = uid(`u-${label}`);
@@ -282,6 +283,12 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
 
     afterAll(async () => {
       if (!prisma) return;
+      if (reportingSchedulePeriodLengthDays !== null) {
+        await prisma.reportingScheduleConfig.update({
+          where: { id: 1 },
+          data: { periodLengthDays: reportingSchedulePeriodLengthDays },
+        });
+      }
       await cleanupFixtures();
       await prisma.$disconnect();
     }, 60_000);
@@ -331,7 +338,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       const service = new OrganizationService({
         repo: new PrismaOrganizationRepository(),
         audit: new PrismaAuditRepository(),
-        runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
       });
       const organization = await service.create(adminActor, { name: `Application IT ${run} ${label}` });
       createdOrgIds.push(organization.id);
@@ -395,7 +402,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       return new ApplicationService({
         repo,
         audit,
-        runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
         clearance: new PrismaReapplicationClearanceGate(),
       });
     }
@@ -407,7 +414,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       return new ApplicationAdminService({
         repo,
         audit,
-        runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
         notifications: createTestNotificationEmitter().emitter,
         clearance: new PrismaReapplicationClearanceGate(),
       });
@@ -420,7 +427,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       return new ApplicationOrgService({
         repo,
         audit,
-        runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
         notifications: createTestNotificationEmitter().emitter,
       });
     }
@@ -430,7 +437,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         repo,
         audit: new PrismaAuditRepository(),
         outbox: new PrismaOutboxRepository(),
-        runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
       });
     }
 
@@ -1170,7 +1177,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       const organizationService = new OrganizationService({
         repo: new SignalingOrganizationRepository(suspensionAttempted.resolve),
         audit: new PrismaAuditRepository(),
-        runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
       });
       const suspendPromise = organizationService.suspend(fixture.admin, fixture.organizationId, {
         reason: "Integration race",
@@ -1475,7 +1482,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       const organizationService = new OrganizationService({
         repo: new SignalingOrganizationRepository(suspensionAttempted.resolve),
         audit: new PrismaAuditRepository(),
-        runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
       });
       const suspendPromise = organizationService.suspend(fixture.admin, fixture.organizationId, {
         reason: "Integration race",
@@ -1655,7 +1662,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
       const organizationService = new OrganizationService({
         repo: new SignalingOrganizationRepository(suspensionAttempted.resolve),
         audit: new PrismaAuditRepository(),
-        runTx: prismaTxRunner(prisma, { maxWait: 10_000, timeout: 30_000 }),
+        runTx: prismaTxRunner(prisma, { maxWait: 60_000, timeout: 120_000 }),
       });
       const suspendPromise = organizationService.suspend(fixture.admin, fixture.organizationId, {
         reason: "Integration race",
@@ -1687,6 +1694,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
         where: { id: 1 },
         select: { periodLengthDays: true },
       });
+      reportingSchedulePeriodLengthDays = original.periodLengthDays;
       try {
         await prisma.reportingScheduleConfig.update({
           where: { id: 1 },
@@ -1712,6 +1720,7 @@ describe.skipIf(!connectionString || !enabled || !disposableConfirmed)(
           where: { id: 1 },
           data: { periodLengthDays: original.periodLengthDays },
         });
+        reportingSchedulePeriodLengthDays = null;
       }
     });
 

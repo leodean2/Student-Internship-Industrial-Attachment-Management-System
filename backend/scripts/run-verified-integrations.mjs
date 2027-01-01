@@ -44,19 +44,41 @@ if (databaseUrl.hostname.includes("-pooler")) {
   const client = new pg.Client({ connectionString });
   await client.connect();
   try {
-    const [{ rows: outboxRows }, { rows: jobRows }] = await Promise.all([
-      client.query(`
-        SELECT id, "templateType", status, attempts, "createdAt"
-        FROM email_outbox
-        ORDER BY "createdAt", id
-      `),
-      client.query(`
-        SELECT id, status, "startedAt"
-        FROM job_runs
-        WHERE "jobName" = 'outbox-worker'
-        ORDER BY "startedAt", id
-      `),
-    ]);
+    const { rows: outboxRows } = await client.query(`
+      SELECT id, "templateType", status, attempts, "createdAt"
+      FROM email_outbox
+      ORDER BY "createdAt", id
+    `);
+    const { rows: jobRows } = await client.query(`
+      SELECT id, status, "startedAt"
+      FROM job_runs
+      WHERE "jobName" = 'outbox-worker'
+      ORDER BY "startedAt", id
+    `);
+    const { rows: evaluationCriteriaRows } = await client.query(`
+      SELECT types.type AS "evaluationType",
+             count(criteria.id)::int AS "activeCount",
+             COALESCE(sum(criteria.weight), 0)::numeric(10, 2)::text AS total
+      FROM (VALUES ('INDUSTRY'), ('FINAL')) AS types(type)
+      LEFT JOIN evaluation_criteria criteria
+        ON criteria."evaluationType"::text = types.type
+       AND criteria."isActive" = true
+      GROUP BY types.type
+      ORDER BY types.type
+    `);
+
+    const invalidCriteria = evaluationCriteriaRows.filter(
+      (row) => row.activeCount === 0 || Number(row.total) !== 100,
+    );
+    if (invalidCriteria.length > 0) {
+      for (const row of invalidCriteria) {
+        console.error(
+          `Pre-flight failed: active ${row.evaluationType} evaluation criteria total is ${row.total} ` +
+          `(${row.activeCount} active); expected 100.00.`,
+        );
+      }
+      throw new Error("Verified integration pre-flight found invalid active evaluation criteria.");
+    }
 
     if (outboxRows.length > 0 || jobRows.length > 0) {
       const header = filterMatchesOutbox
